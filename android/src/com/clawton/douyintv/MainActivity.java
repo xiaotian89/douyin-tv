@@ -67,7 +67,7 @@ import org.json.JSONObject;
  *
  * 其他按键：菜单 = 设置面板，返回 = 网页后退 / 再按一次退出
  */
-public class MainActivity extends Activity {
+public class MainActivity extends BaseActivity {
 
     /** 供 PlayerActivity 回调：切换上下一个视频时找当前页面 */
     public static MainActivity CURRENT = null;

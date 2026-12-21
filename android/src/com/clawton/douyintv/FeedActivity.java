@@ -39,7 +39,7 @@ import java.util.List;
  *   关注 → /aweme/v1/web/im/spotlight/relation/（点进去看该主播的作品）
  *   直播 → LiveTvActivity（列表本身是原生的）
  */
-public class FeedActivity extends Activity {
+public class FeedActivity extends BaseActivity {
 
     private static final String TAG = "DouyinTV";
     private static final int MODE_FEED = 0;
@@ -88,6 +88,8 @@ public class FeedActivity extends Activity {
         String author = "";
         String url = "";
         String secUid = "";
+        String uid = "";
+        int followStatus = 0;
         long dur = 0;
         int digg = 0;
         int vw = 0;
@@ -582,6 +584,7 @@ public class FeedActivity extends Activity {
                             return;
                         }
                         List<Item> l = parseAwemeList(json);
+                        markPostsFollowed(l);
                         postsPages = 1;
                         postsHasMore = hasMoreOf(json);
                         if (l.isEmpty()) {
@@ -656,6 +659,7 @@ public class FeedActivity extends Activity {
                             return;
                         }
                         List<Item> l = parseAwemeList(json);
+                        markPostsFollowed(l);
                         postsPages = want;
                         postsHasMore = hasMoreOf(json);
                         if (l.size() <= before) {
@@ -874,6 +878,8 @@ public class FeedActivity extends Activity {
                 if (author != null) {
                     it.author = author.optString("nickname");
                     it.secUid = author.optString("sec_uid");
+                    it.uid = author.optString("uid");
+                    it.followStatus = author.optInt("follow_status");
                 }
                 JSONObject video = a.optJSONObject("video");
                 if (video != null) {
@@ -905,6 +911,15 @@ public class FeedActivity extends Activity {
         return out;
     }
 
+    /** 关注列表里点进的主播作品：作品接口的 author 不带 follow_status，统一按已关注处理 */
+    private void markPostsFollowed(List<Item> l) {
+        if (l == null) return;
+        for (Item it : l) {
+            it.followStatus = 1;
+            if (it.secUid == null || it.secUid.length() == 0) it.secUid = postsSecUid;
+        }
+    }
+
     private List<Item> parseFollowings(String json) {
         List<Item> out = new ArrayList<Item>();
         try {
@@ -917,6 +932,8 @@ public class FeedActivity extends Activity {
                 Item it = new Item();
                 it.id = u.optString("uid");
                 it.secUid = u.optString("sec_uid");
+                it.uid = u.optString("uid");
+                it.followStatus = 1;
                 it.title = u.optString("nickname");
                 it.author = "关注的主播";
                 // 头像按大到小取，网页版翻牌用的是 300x300 那档；thumb 只有 100 左右，放大必糊
@@ -979,7 +996,11 @@ public class FeedActivity extends Activity {
             if (!x.playable()) continue;
             if (!first) q.append(',');
             q.append("{\"u\":\"").append(esc(proxyUrl(x))).append("\",\"t\":\"").append(esc(x.title))
-                    .append("\",\"a\":\"").append(esc(x.author)).append("\"}");
+                    .append("\",\"a\":\"").append(esc(x.author)).append("\"")
+                    .append(",\"i\":\"").append(esc(x.id)).append("\"")
+                    .append(",\"n\":\"").append(esc(x.uid)).append("\"")
+                    .append(",\"s\":\"").append(esc(x.secUid)).append("\"")
+                    .append(",\"f\":\"").append(x.followStatus).append("\"}");
             first = false;
         }
         q.append(']');
@@ -988,6 +1009,10 @@ public class FeedActivity extends Activity {
         i.putExtra("url", proxyUrl(it));
         i.putExtra("title", it.title);
         i.putExtra("author", it.author);
+        i.putExtra("awemeId", it.id);
+        i.putExtra("authorUid", it.uid);
+        i.putExtra("authorSecUid", it.secUid);
+        i.putExtra("followStatus", it.followStatus);
         i.putExtra("ua", Api.desktopUa());
         i.putExtra("vw", it.vw);
         i.putExtra("vh", it.vh);

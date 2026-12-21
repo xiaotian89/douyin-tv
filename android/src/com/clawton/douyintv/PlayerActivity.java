@@ -44,7 +44,7 @@ import java.util.Map;
  *   菜单          = 显示/隐藏信息层
  *   返回          = 退出原生播放
  */
-public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
+public class PlayerActivity extends BaseActivity implements SurfaceHolder.Callback {
 
     private static final String TAG = "DouyinTV";
     private static final String REFERER = "https://www.douyin.com/";
@@ -63,6 +63,13 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
     private View scrim;
     /** 进度条：抖音的点播是长视频，没有进度条基本没法用 */
     private SeekBar seekBar;
+    /** 评论面板（右侧） */
+    private CommentsPanel commentsPanel;
+    /** 当前视频 / 作者信息，换台时跟着队列更新 */
+    private String awemeId = "";
+    private String authorUid = "";
+    private String authorSecUid = "";
+    private int feedFollowStatus = 0;
     /** 缓冲中的居中转圈 */
     private ProgressBar spinner;
     /** 正在拖进度条时别让 tick 抢着改位置 */
@@ -91,11 +98,19 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         final String url;
         final String title;
         final String author;
+        final String awemeId;
+        final String uid;
+        final String secUid;
+        final int followStatus;
 
-        QueueItem(String u, String t, String a) {
+        QueueItem(String u, String t, String a, String id, String n, String s, int f) {
             url = u;
             title = t == null ? "" : t;
             author = a == null ? "" : a;
+            awemeId = id == null ? "" : id;
+            uid = n == null ? "" : n;
+            secUid = s == null ? "" : s;
+            followStatus = f;
         }
     }
 
@@ -217,9 +232,15 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         ua = it.getStringExtra("ua");
         title = safe(it.getStringExtra("title"));
         author = safe(it.getStringExtra("author"));
+        awemeId = safe(it.getStringExtra("awemeId"));
+        authorUid = safe(it.getStringExtra("authorUid"));
+        authorSecUid = safe(it.getStringExtra("authorSecUid"));
+        feedFollowStatus = it.getIntExtra("followStatus", 0);
         final String q = it.getStringExtra("queue");
 
         buildUi();
+        commentsPanel = new CommentsPanel(this, root);
+        if (awemeId.length() == 0) awemeId = idFromUrl(videoUrl);
 
         final int vwHint = it.getIntExtra("vw", 0);
         final int vhHint = it.getIntExtra("vh", 0);
@@ -321,6 +342,12 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         statusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         statusView.setText("缓冲中…");
         infoBar.addView(statusView);
+
+        TextView hintView = new TextView(this);
+        hintView.setTextColor(0x99FFFFFF);
+        hintView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        hintView.setText("MENU 评论 · 上下换台 · 左右快进 · OK 暂停");
+        infoBar.addView(hintView);
 
         setContentView(root);
     }
@@ -622,7 +649,16 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
                         String u = unescape(json.substring(s, e));
                         String t = grab(json, e, "t");
                         String a = grab(json, e, "a");
-                        if (u.startsWith("http")) list.add(new QueueItem(u, t, a));
+                        String id = grab(json, e, "i");
+                        String n = grab(json, e, "n");
+                        String sc = grab(json, e, "s");
+                        String fs = grab(json, e, "f");
+                        int f = 0;
+                        try {
+                            f = Integer.parseInt(fs);
+                        } catch (Exception ignored) {
+                        }
+                        if (u.startsWith("http")) list.add(new QueueItem(u, t, a, id, n, sc, f));
                         i = e + 1;
                     }
                 } catch (Exception ex) {
@@ -716,9 +752,19 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         for (int i = 0; i < queue.size(); i++) {
             if (queue.get(i).url.equals(videoUrl)) {
                 queuePos = i;
+                useQueueItem(queue.get(i));
                 return;
             }
         }
+    }
+
+    /** 换台后把当前作品/作者信息同步给评论和关注 */
+    private void useQueueItem(QueueItem x) {
+        if (x == null) return;
+        awemeId = x.awemeId.length() > 0 ? x.awemeId : idFromUrl(x.url);
+        authorUid = x.uid;
+        authorSecUid = x.secUid;
+        feedFollowStatus = x.followStatus;
     }
 
     /** 队列里还有下一条就直接用，没有才回网页找 */
@@ -733,6 +779,11 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         videoUrl = it.url;
         title = it.title;
         author = it.author;
+        useQueueItem(it);
+        if (commentsPanel != null && commentsPanel.isOpen()) {
+            commentsPanel.close();
+            setOverlayVisible(true);
+        }
         if (statusView != null) statusView.setText("切换中…");
         Log.i(TAG, "NATIVE switchUrl " + it.url.substring(0, Math.min(120, it.url.length())));
         // 先释放再隔一会儿新建。
@@ -756,6 +807,19 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        // 评论面板打开时：MENU/BACK 关闭，其余按键交给面板里的列表/关注按钮
+        if (commentsPanel != null && commentsPanel.isOpen()) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                int kc = event.getKeyCode();
+                if (kc == KeyEvent.KEYCODE_BACK || kc == KeyEvent.KEYCODE_MENU) {
+                    commentsPanel.close();
+                    setOverlayVisible(true);
+                    scheduleHide();
+                    return true;
+                }
+            }
+            return super.dispatchKeyEvent(event);
+        }
         if (event.getAction() != KeyEvent.ACTION_DOWN) return true;
         if (event.getRepeatCount() > 0) return true;
 
@@ -786,7 +850,10 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
                 return true;
 
             case KeyEvent.KEYCODE_MENU:
-                setOverlayVisible(!overlayVisible);
+                if (commentsPanel != null) {
+                    setOverlayVisible(false);
+                    commentsPanel.open(awemeId, author, authorUid, authorSecUid, feedFollowStatus);
+                }
                 return true;
 
             case KeyEvent.KEYCODE_BACK:

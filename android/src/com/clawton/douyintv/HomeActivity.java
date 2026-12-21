@@ -25,7 +25,7 @@ import org.json.JSONObject;
  * 卡片背景是从中继拉来的真实封面（直播房间封面 / 作者头像），
  * 上面压一层左深右浅的渐变，保证文字在大屏上读得清。
  */
-public class HomeActivity extends Activity {
+public class HomeActivity extends BaseActivity {
 
     private static final String TAG = "DouyinTV";
     private static final String SP = "douyintv";

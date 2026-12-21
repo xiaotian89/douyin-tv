@@ -29,7 +29,7 @@ import org.json.JSONObject;
  *   2. 每 2 秒问 /login/state
  *   3. 登录成功 → /login/cookies 拿 cookie → 写进 CookieManager → 推给中继 → 回首页
  */
-public class LoginActivity extends Activity {
+public class LoginActivity extends BaseActivity {
 
     private static final String TAG = "DouyinTV";
     private static final String SP = "douyintv";

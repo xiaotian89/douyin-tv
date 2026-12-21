@@ -43,7 +43,7 @@ import org.json.JSONObject;
  * 数据来自中继 /works（关注作品流，已按关注名单过滤）。
  * 从关注页某张卡片按 MENU 进来时带 nick，只显示这位作者。
  */
-public class PostsActivity extends Activity {
+public class PostsActivity extends BaseActivity {
     private static final String TAG = "DouyinTV";
 
     private FrameLayout root;

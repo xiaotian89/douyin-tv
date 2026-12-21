@@ -19,6 +19,45 @@ LOG = "/vol1/1000/docker/compose/openclaw/dyrelay.log"
 _active = {}
 _lock = threading.Lock()
 
+# ---- ffmpeg 进程管理（防止进程泄漏）----
+_ffmpeg_procs = {}          # pid -> (proc, start_time)
+_ffmpeg_lock = threading.Lock()
+FFMPEG_MAX_AGE = 600        # 单个转发最长存活 10 分钟
+FFMPEG_MAX_COUNT = 20       # 同时最多 20 个 ffmpeg
+
+
+def _cleanup_ffmpeg():
+    """清理超时、已退出或过多的 ffmpeg 进程"""
+    now = time.time()
+    killed = 0
+    with _ffmpeg_lock:
+        for pid, (proc, t0) in list(_ffmpeg_procs.items()):
+            try:
+                dead = proc.poll() is not None
+            except Exception:
+                dead = True
+            if dead or (now - t0) > FFMPEG_MAX_AGE:
+                try:
+                    proc.kill()
+                    proc.wait(timeout=2)
+                except Exception:
+                    pass
+                _ffmpeg_procs.pop(pid, None)
+                killed += 1
+        if len(_ffmpeg_procs) > FFMPEG_MAX_COUNT:
+            ordered = sorted(_ffmpeg_procs.items(), key=lambda kv: kv[1][1])
+            for pid, (proc, t0) in ordered[:len(_ffmpeg_procs) - FFMPEG_MAX_COUNT]:
+                try:
+                    proc.kill()
+                    proc.wait(timeout=2)
+                except Exception:
+                    pass
+                _ffmpeg_procs.pop(pid, None)
+                killed += 1
+    if killed:
+        log("进程管理：清理 %d 个 ffmpeg，剩余 %d 个" % (killed, len(_ffmpeg_procs)))
+
+
 
 def log(msg):
     line = time.strftime("%m-%d %H:%M:%S ") + msg
@@ -223,6 +262,9 @@ class H(BaseHTTPRequestHandler):
             errf = open("/tmp/ff_%s.err" % key, "wb")
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
                                     stderr=errf, stdin=subprocess.DEVNULL, bufsize=0)
+            with _ffmpeg_lock:
+                _ffmpeg_procs[proc.pid] = (proc, time.time())
+            _cleanup_ffmpeg()
             self.send_response(200)
             self.send_header("Content-Type", "video/x-flv")
             self.send_header("Cache-Control", "no-store")
@@ -341,8 +383,11 @@ class H(BaseHTTPRequestHandler):
             if proc:
                 try:
                     proc.kill()
+                    proc.wait(timeout=3)
                 except Exception:
                     pass
+                with _ffmpeg_lock:
+                    _ffmpeg_procs.pop(proc.pid, None)
             with _lock:
                 _active[key] = max(0, _active.get(key, 1) - 1)
 

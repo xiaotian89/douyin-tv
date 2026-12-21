@@ -19,7 +19,7 @@ import android.widget.TextView;
  * 全屏网页页：用来在盒子上直接看主播主页/作品（抖音网页版自己处理签名与播放）。
  * 遥控器：方向键移动焦点，OK 点击，返回键关闭。
  */
-public class WebActivity extends Activity {
+public class WebActivity extends BaseActivity {
     private static final String TAG = "DouyinTV";
     private WebView web;
     private TextView tip;

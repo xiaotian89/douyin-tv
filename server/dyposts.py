@@ -307,6 +307,19 @@ def _top_authors(n=20):
         return []
 
 
+
+def _http_fetch(sec, pages=1):
+    """预热用：通过本机回环 HTTP 调 /posts。
+    原因：Playwright 同步 API 的浏览器对象只能在创建它的线程使用，
+    预热线程直接调 fetch() 会抛 Cannot switch to a different thread（greenlet）。
+    HTTPServer 单线程跑在主线程，自己发一个 HTTP 请求就回到了主线程。"""
+    url = "http://127.0.0.1:%d/posts?sec=%s&pages=%d&_warm=1" % (
+        PORT, urllib.parse.quote(sec), pages)
+    req = urllib.request.Request(url, headers={"User-Agent": "dyposts-warmer"})
+    with urllib.request.urlopen(req, timeout=180) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
 def warmer():
     """空闲 90 秒以上才预热一个作者，避免和真实请求抢浏览器"""
     time.sleep(120)
@@ -323,7 +336,7 @@ def warmer():
                 idx += 1
                 t0 = time.time()
                 try:
-                    res = fetch(sec, 1)
+                    res = _http_fetch(sec, 1)
                     n = len(res.get("aweme_list") or [])
                     print("预热 %s… %d 条，%.1f 秒" % (sec[:14], n, time.time() - t0), flush=True)
                 except Exception as e:
@@ -713,6 +726,87 @@ def save_my_avatar():
     return {"ok": True, "bytes": len(body), "nick": info.get("nick", "")}
 
 
+def follow_via_browser(sec, action="follow"):
+    """用已登录的常驻 Chromium 打开主播主页，点一次「关注」或取消关注。
+
+    action=follow：已是「已关注」直接返回；否则点「关注」。
+    action=unfollow：已是「关注」直接返回；否则点「已关注」（会立即取消）。
+    直接打 commit/follow/user 会被 403，真浏览器点击才能带上安全 SDK 请求头。
+    """
+    if action not in ("follow", "unfollow"):
+        return {"ok": False, "err": "bad action"}
+    if not sec or len(sec) < 20:
+        return {"ok": False, "err": "missing sec"}
+    page = None
+    hits = []
+    try:
+        page = CTX.new_page()
+
+        def on_resp(r):
+            try:
+                if "commit/follow/user" in (r.url or ""):
+                    hits.append({"url": r.url.split("?")[0], "status": r.status})
+            except Exception:
+                pass
+
+        page.on("response", on_resp)
+        page.goto("https://www.douyin.com/user/" + sec,
+                  wait_until="domcontentloaded", timeout=45000)
+        time.sleep(5)
+
+        def texts():
+            out = []
+            for el in page.query_selector_all("button, [role=button]"):
+                try:
+                    if not el.is_visible():
+                        continue
+                    t = (el.inner_text() or "").strip().replace("\n", " ")
+                    if t:
+                        out.append((t, el))
+                except Exception:
+                    pass
+            return out
+
+        btns = texts()
+        now_followed = any(t in ("已关注", "互相关注") for t, _ in btns)
+        if action == "follow":
+            if now_followed:
+                return {"ok": True, "state": "already", "followed": True, "hits": hits}
+            target = next((el for t, el in btns if t == "关注"), None)
+            fail_msg = "点击后按钮未变成已关注"
+        else:
+            if not now_followed:
+                if any(t == "关注" for t, _ in btns):
+                    return {"ok": True, "state": "already_unfollowed", "followed": False, "hits": hits}
+                target = None
+            else:
+                target = next((el for t, el in btns if t in ("已关注", "互相关注")), None)
+            fail_msg = "点击后按钮未变成关注"
+
+        if target is None:
+            body = ""
+            try:
+                body = (page.inner_text("body") or "")[:120].replace("\n", " ")
+            except Exception:
+                pass
+            return {"ok": False, "state": "no_button", "err": "没找到按钮", "body": body, "hits": hits}
+        target.click(timeout=8000)
+        time.sleep(3)
+        after = [t for t, _ in texts()]
+        after_followed = any(t in ("已关注", "互相关注") for t in after)
+        ok = (after_followed is True) if action == "follow" else (after_followed is False)
+        return {"ok": bool(ok), "state": "clicked" if ok else "uncertain",
+                "followed": bool(after_followed), "buttons": after[:12], "hits": hits,
+                "err": "" if ok else fail_msg}
+    except Exception as e:
+        return {"ok": False, "err": str(e)[:160], "hits": hits}
+    finally:
+        try:
+            if page is not None:
+                page.close()
+        except Exception:
+            pass
+
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"
 
@@ -746,7 +840,9 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
-        LAST_REQ[0] = time.time()
+        # 预热自调用不算真实请求，避免空闲判断被自己重置
+        if "_warm=1" not in self.path:
+            LAST_REQ[0] = time.time()
         u = urlparse(self.path)
         q = parse_qs(u.query)
         if u.path == "/health":
@@ -788,6 +884,10 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, webrid_of(sec))
             except Exception as e:
                 return self._send(500, {"error": str(e)[:120]})
+        if u.path == "/follow":
+            sec = (q.get("sec") or [""])[0]
+            act = (q.get("action") or ["follow"])[0]
+            return self._send(200, follow_via_browser(sec, act))
         if u.path == "/me/save":
             try:
                 return self._send(200, save_my_avatar())

@@ -51,7 +51,7 @@ import java.util.Map;
  *   菜单        = 切换清晰度（超清 / 高清 / 标清）
  *   返回        = 回到列表 / 退出
  */
-public class LiveTvActivity extends Activity implements SurfaceHolder.Callback {
+public class LiveTvActivity extends BaseActivity implements SurfaceHolder.Callback {
 
     private static final String TAG = "DouyinTV";
     private static final String HUB = "http://192.168.2.70:8899";

@@ -16,6 +16,7 @@
 """
 import faulthandler
 import datetime
+import http.client
 import json
 import re
 import sys
@@ -365,6 +366,63 @@ STREAM_TTL = 300          # 命中成功结果的缓存秒数
 STREAM_FAIL_TTL = 60      # 失败结果只缓存 1 分钟，便于尽快重试
 _stream_cache = {}
 
+
+def _resolve_ipv4(url, hops=4, timeout=2.5):
+    """跟完抖音 CDN 的多级 302，且强制走 IPv4。
+
+    为什么需要：抖音部分房间会被调度到 IPv6 节点（302_type=cold_aggr），
+    首包 302 的 Location 是 [2409:...] 这样的 IPv6 字面量。
+    盒子（Android 9 有线）没有全局 IPv6，拿到这种地址直接
+    "Network is unreachable"，直连失败后退回中继，播放就卡。
+    在服务端用 IPv4 跟随跳转，落到 117.x.x.x 这类 IPv4 节点，
+    盒子就能真正直连。
+    """
+    cur = url
+    for _ in range(hops):
+        try:
+            u = urllib.parse.urlparse(cur)
+            host = u.hostname or ""
+            if not host or ":" in host:     # IPv6 字面量，IPv4 走不了
+                return ""
+            conn = http.client.HTTPConnection(host, u.port or 80,
+                                             timeout=timeout,
+                                             source_address=("0.0.0.0", 0))
+            path = (u.path or "/") + (("?" + u.query) if u.query else "")
+            conn.request("GET", path, headers={"User-Agent": UA,
+                                               "Range": "bytes=0-1"})
+            r = conn.getresponse()
+            if r.status in (301, 302, 303, 307, 308):
+                loc = r.getheader("Location") or ""
+                conn.close()
+                if not loc:
+                    return ""
+                cur = urllib.parse.urljoin(cur, loc)
+                continue
+            conn.close()
+            return cur
+        except Exception:
+            return ""
+    return ""
+
+
+def _with_v4(d):
+    """成功结果里把 flv 换成 IPv4 最终地址；失败就原样返回。"""
+    try:
+        if not isinstance(d, dict) or not d.get("ok"):
+            return d
+        u = d.get("flv") or ""
+        if not u:
+            return d
+        r = _resolve_ipv4(u)
+        if r and r != u:
+            d["flv_origin"] = u
+            d["flv"] = r
+            d["src4"] = True
+    except Exception:
+        pass
+    return d
+
+
 def fetch_stream(web_rid):
     """按短号取流地址（带缓存）。返回 dict，ok=False 表示没取成/不在播。"""
     web_rid = str(web_rid or "").strip()
@@ -388,6 +446,7 @@ def fetch_stream(web_rid):
                          "flv_all": dict(_r.get("q") or {}),
                          "hls": _r.get("hls") or "", "hls_all": {},
                          "src": "snapshot"}
+                _data = _with_v4(_data)
                 _stream_cache[web_rid] = {"ts": now, "data": _data}
                 log("取流命中快照 rid=%s nick=%s" % (web_rid, _data["nick"][:12]))
                 return _data
@@ -432,6 +491,7 @@ def fetch_stream(web_rid):
                 data = {"ok": False, "web_rid": web_rid, "status": st, "err": "not live"}
     if data is None:
         data = {"ok": False, "web_rid": web_rid, "err": "fetch failed"}
+    data = _with_v4(data)
     # 简单容量控制，避免长跑内存膨胀
     if len(_stream_cache) > 500:
         for k in list(_stream_cache.keys())[:200]:

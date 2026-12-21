@@ -37,7 +37,7 @@ import java.util.Set;
  *   只把在播的列出来。这个接口不给拉流地址（要签名版），所以点开时先拿房间信息，
  *   播放入口仍走 feed 里能拿到的地址；拿不到就如实提示。
  */
-public class LiveGridActivity extends Activity {
+public class LiveGridActivity extends BaseActivity {
 
     private static final String TAG = "DouyinTV";
     private static final int TAB_FOLLOW = 0;

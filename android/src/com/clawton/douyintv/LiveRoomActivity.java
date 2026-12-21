@@ -44,7 +44,7 @@ import org.json.JSONObject;
  *
  * 画面走 SurfaceView（Amlogic 硬件视频通道），拉流地址来自 /webcast/feed/ 的 flv_pull_url。
  */
-public class LiveRoomActivity extends Activity implements SurfaceHolder.Callback {
+public class LiveRoomActivity extends BaseActivity implements SurfaceHolder.Callback {
 
     private static final String TAG = "DouyinTV";
     private static final int PANEL_W_DP = 340;
@@ -731,7 +731,17 @@ public class LiveRoomActivity extends Activity implements SurfaceHolder.Callback
                             }
                         }, 1200);
                     } else {
-                        statusView.setText("连接失败，按 OK 重试");
+                        // 已经播起来过的，重试全败也基本是下播了（Android 9 的硬解器
+                        // 断流时抛 ERROR 而不是 STATE_ENDED，不能原地卡住）
+                        statusView.setText("直播已结束，返回列表…");
+                        Log.i(TAG, "LIVE 重试用尽（已播过），判定已下播，1.2s 后返回列表");
+                        ending = true;
+                        ui.removeCallbacksAndMessages(null);
+                        ui.postDelayed(new Runnable() {
+                            public void run() {
+                                if (!isFinishing()) finish();
+                            }
+                        }, 1200);
                     }
                 }
             });

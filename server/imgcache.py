@@ -94,14 +94,23 @@ def build_img(url, w):
         except Exception:
             pass
     data = shrink(fetch(url, 30), w)
-    try:
-        os.makedirs(os.path.dirname(fp), exist_ok=True)
-        tmp = fp + ".tmp"
-        with open(tmp, "wb") as f:
-            f.write(data)
-        os.replace(tmp, fp)
-    except Exception as e:
-        log("图片落盘失败 %s" % str(e)[:60])
+    # 落盘重试：分片目录偶发瞬时不可见（并发清理/文件系统抖动）时重建再写一次
+    tmp = fp + ".tmp"
+    d = os.path.dirname(fp)
+    err = None
+    for _ in range(2):
+        try:
+            os.makedirs(d, exist_ok=True)
+            with open(tmp, "wb") as f:
+                f.write(data)
+            os.replace(tmp, fp)
+            err = None
+            break
+        except OSError as e:
+            err = e
+            time.sleep(0.2)
+    if err is not None:
+        log("图片落盘失败 %s" % str(err)[:60])
     return data, False
 
 
@@ -333,6 +342,9 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
 if __name__ == "__main__":
     os.makedirs(IMG_DIR, exist_ok=True)
     os.makedirs(JSON_DIR, exist_ok=True)
+    # 预建 256 个分片目录：某一片被外部删掉时不必等请求失败才发现
+    for _i in range(256):
+        os.makedirs(os.path.join(IMG_DIR, "%02x" % _i), exist_ok=True)
     START = time.time()
     log("imgcache 监听 %d（图片 %s / JSON %s，Pillow=%s）" % (PORT, IMG_DIR, JSON_DIR, HAS_PIL))
     threading.Thread(target=janitor, daemon=True).start()
