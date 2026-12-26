@@ -209,7 +209,7 @@ public class CommentsPanel {
             public boolean onKey(View v, int keyCode, KeyEvent event) {
                 if (event.getAction() == KeyEvent.ACTION_DOWN
                         && keyCode == KeyEvent.KEYCODE_DPAD_UP
-                        && list.getFirstVisiblePosition() == 0) {
+                        && list.getSelectedItemPosition() <= 0) {
                     followBtn.requestFocus();
                     return true;
                 }

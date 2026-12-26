@@ -321,13 +321,13 @@ public class LiveGridActivity extends BaseActivity {
     }
 
     private void loadRecommend(final int page, final List<Room> acc, final Set<String> seen) {
-        if (page >= 3) {
+        if (page >= 12) {
             recommendCache.clear();
             recommendCache.addAll(acc);
             swap(acc);
             return;
         }
-        api.liveFeed(20, new Api.Cb() {
+        api.liveFeed(20, page * 6, new Api.Cb() {
             public void onJson(String json) {
                 List<Room> l = parseLiveFeed(json);
                 for (int i = 0; i < l.size(); i++) {

@@ -606,8 +606,8 @@ public class Api {
     }
 
     /** 直播广场（推荐在播房间），返回里直接带 flv_pull_url */
-    public void liveFeed(int count, Cb cb) {
-        get("https://live.douyin.com/webcast/feed/?count=" + count + "&" + LIVE_BASE, cb);
+    public void liveFeed(int count, int offset, Cb cb) {
+        get("https://live.douyin.com/webcast/feed/?count=" + count + "&offset=" + offset + "&" + LIVE_BASE, cb);
     }
 
     /**
