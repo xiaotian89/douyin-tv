@@ -1,0 +1,150 @@
+package com.clawton.douyintv;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** 本地观看历史：视频和直播统一存一份，按最近观看排序。 */
+public class HistoryStore {
+    private static final String PREF = "dtv_history";
+    private static final String KEY = "items";
+    private static final int MAX = 100;
+
+    public static class Entry {
+        public String type = "video";   // video / live
+        public String id = "";
+        public String title = "";
+        public String author = "";
+        public String cover = "";
+        public long ts = 0;
+        public long position = 0;       // 视频上次位置，毫秒
+        public long duration = 0;
+    }
+
+    private static SharedPreferences sp(Context c) {
+        return c.getApplicationContext().getSharedPreferences(PREF, Context.MODE_PRIVATE);
+    }
+
+    public static synchronized List<Entry> list(Context c) {
+        List<Entry> out = new ArrayList<Entry>();
+        String raw = sp(c).getString(KEY, "");
+        if (raw == null || raw.length() == 0) return out;
+        try {
+            JSONArray arr = new JSONArray(raw);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                Entry e = new Entry();
+                e.type = o.optString("type", "video");
+                e.id = o.optString("id", "");
+                e.title = o.optString("title", "");
+                e.author = o.optString("author", "");
+                e.cover = o.optString("cover", "");
+                e.ts = o.optLong("ts", 0);
+                e.position = o.optLong("position", 0);
+                e.duration = o.optLong("duration", 0);
+                if (e.id.length() > 0) out.add(e);
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
+    private static void save(Context c, List<Entry> items) {
+        try {
+            JSONArray arr = new JSONArray();
+            int n = Math.min(items.size(), MAX);
+            for (int i = 0; i < n; i++) {
+                Entry e = items.get(i);
+                JSONObject o = new JSONObject();
+                o.put("type", e.type);
+                o.put("id", e.id);
+                o.put("title", e.title);
+                o.put("author", e.author);
+                o.put("cover", e.cover);
+                o.put("ts", e.ts);
+                o.put("position", e.position);
+                o.put("duration", e.duration);
+                arr.put(o);
+            }
+            sp(c).edit().putString(KEY, arr.toString()).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    public static synchronized void addVideo(Context c, String id, String title, String author,
+                                             String cover, long position, long duration) {
+        if (id == null || id.length() == 0) return;
+        List<Entry> items = list(c);
+        removeFrom(items, "video", id);
+        Entry e = new Entry();
+        e.type = "video";
+        e.id = id;
+        e.title = safe(title);
+        e.author = safe(author);
+        e.cover = safe(cover);
+        e.ts = System.currentTimeMillis();
+        e.duration = Math.max(0, duration);
+        e.position = normalizePos(position, e.duration);
+        items.add(0, e);
+        if (items.size() > MAX) items = new ArrayList<Entry>(items.subList(0, MAX));
+        save(c, items);
+    }
+
+    public static synchronized void updateVideoProgress(Context c, String id, long position, long duration) {
+        if (id == null || id.length() == 0) return;
+        List<Entry> items = list(c);
+        for (int i = 0; i < items.size(); i++) {
+            Entry e = items.get(i);
+            if ("video".equals(e.type) && id.equals(e.id)) {
+                e.position = normalizePos(position, duration);
+                if (duration > 0) e.duration = duration;
+                e.ts = System.currentTimeMillis();
+                if (i > 0) {
+                    items.remove(i);
+                    items.add(0, e);
+                }
+                save(c, items);
+                return;
+            }
+        }
+    }
+
+    public static synchronized void addLive(Context c, String rid, String nick, String title, String cover) {
+        if (rid == null || rid.length() == 0) return;
+        List<Entry> items = list(c);
+        removeFrom(items, "live", rid);
+        Entry e = new Entry();
+        e.type = "live";
+        e.id = rid;
+        e.author = safe(nick);
+        e.title = safe(title).length() > 0 ? title : e.author;
+        e.cover = safe(cover);
+        e.ts = System.currentTimeMillis();
+        items.add(0, e);
+        if (items.size() > MAX) items = new ArrayList<Entry>(items.subList(0, MAX));
+        save(c, items);
+    }
+
+    private static long normalizePos(long pos, long duration) {
+        if (pos < 0) pos = 0;
+        if (duration > 0 && pos >= duration - 3000) return 0; // 快看完的从头再来
+        return pos;
+    }
+
+    private static void removeFrom(List<Entry> items, String type, String id) {
+        for (int i = items.size() - 1; i >= 0; i--) {
+            Entry e = items.get(i);
+            if (type.equals(e.type) && id.equals(e.id)) items.remove(i);
+        }
+    }
+
+    private static String safe(String s) {
+        return s == null ? "" : s;
+    }
+}

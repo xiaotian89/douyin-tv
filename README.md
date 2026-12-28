@@ -1,6 +1,6 @@
 # 抖音 TV · 电视盒子客户端
 
-> 当前版本：8.33.8（versionCode 361）
+> 当前版本：8.33.18（versionCode 371）
 
 把抖音直播和关注动态搬到电视盒子上，用遥控器看。为老盒子（晶晨 S905D / 小米盒子这类 2G 内存的 Android TV 设备）做的轻量客户端，APK 只有 2.3MB。
 
@@ -18,6 +18,8 @@
 | 关注作品 | 按作者分组浏览某人发布的作品，支持翻页/加载更多 |
 | 关注作者 | 全量关注的人，头像清晰，标「直播中」 |
 | 推荐流 | 网页版推荐信息流 |
+| 观看历史 | 自动记录看过的短视频和直播；视频从上次位置续播，直播重新取流进入 |
+| 首页与动画 | 首页 5 个入口、整屏主题海报（每次打开换一张）、透明卡片与焦点移动/页面切换动画 |
 | 评论 / 回复 / 关注 | 播放页按 MENU 打开右侧评论；有回复的评论按 OK 展开/收起；可关注、取消关注作者 |
 
 遥控器键位：
@@ -97,6 +99,9 @@ adb install -r DouyinTV-8331.apk
 android/           Android 客户端（javac + d8 直接构建，不用 Gradle）
   src/com/clawton/douyintv/
     HomeActivity        主页 + 页签
+    HistoryActivity     观看历史（视频续播 / 直播重进）
+    HistoryStore        本地观看历史存储
+    FocusRingView       首页焦点框移动动画
     LiveGridActivity    关注直播网格
     LiveRoomActivity    直播间播放（画质链、侧栏、弹幕）
     BaseActivity        公共密度 / 沉浸式基类

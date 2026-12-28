@@ -3,9 +3,14 @@ package com.clawton.douyintv;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -30,13 +35,21 @@ public class HomeActivity extends BaseActivity {
     private static final String TAG = "DouyinTV";
     private static final String SP = "douyintv";
     private static final String RELAY = "http://192.168.2.70:8912";
+    private static final String[] BG_SLIDES = {
+            "/bg/feed.jpg", "/bg/history.jpg", "/bg/live.jpg", "/bg/follow.jpg", "/bg/account.jpg"
+    };
+
+    private ImageView bgBack;
+    private FocusRingView focusRing;
+    private static final String BG_LAST_KEY = "home_bg_last";
 
     private TextView statusView;
     private TextView liveSub;
     private TextView accountSub;
 
-    private ImageView liveBg, followBg, feedBg, accountBg;
+    private ImageView liveBg, followBg, feedBg, historyBg, accountBg;
     private TextView accountInitial;
+    private TextView historySub;
     private ImageView accountAvatar;
     private View liveScrim;
 
@@ -52,6 +65,21 @@ public class HomeActivity extends BaseActivity {
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.parseColor("#0B0B0E"));
+        focusRing = new FocusRingView(this);
+
+        // 每次打开 App 换一张整屏海报，不做自动轮播
+        bgBack = new ImageView(this);
+        bgBack.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        bgBack.setAlpha(1f);
+        root.addView(bgBack, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        View shade = new View(this);
+        GradientDrawable shadeBg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{0xD00A0A0E, 0x900A0A0E, 0x400A0A0E});
+        shade.setBackground(shadeBg);
+        root.addView(shade, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
@@ -95,7 +123,7 @@ public class HomeActivity extends BaseActivity {
         wrap.addView(gap, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(38)));
 
-        // ── 中间：2×2 卡片 ──
+        // ── 中间：直播/关注/推荐 + 历史/账号 ──
         LinearLayout row1 = new LinearLayout(this);
         row1.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout row2 = new LinearLayout(this);
@@ -118,16 +146,22 @@ public class HomeActivity extends BaseActivity {
                 startActivity(new Intent(HomeActivity.this, FeedActivity.class));
             }
         });
-        FrameLayout accountCard = card(3, "账号", "扫码登录", "#4A4A55", new Runnable() {
+        FrameLayout historyCard = card(4, "历史", "看过的视频和直播", "#FFB020", new Runnable() {
+            public void run() {
+                startActivity(new Intent(HomeActivity.this, HistoryActivity.class));
+            }
+        });
+        FrameLayout accountCard = card(3, "账号", "扫码登录", "#7A7A8C", new Runnable() {
             public void run() {
                 startActivity(new Intent(HomeActivity.this, LoginActivity.class));
             }
         });
 
-        row1.addView(liveCard, cardLp(true));
-        row1.addView(followCard, cardLp(false));
-        row2.addView(feedCard, cardLp(true));
-        row2.addView(accountCard, cardLp(false));
+        row1.addView(liveCard, cardLp(1f, true));
+        row1.addView(followCard, cardLp(1f, true));
+        row1.addView(feedCard, cardLp(1f, false));
+        row2.addView(historyCard, cardLp(2f, true));
+        row2.addView(accountCard, cardLp(1f, false));
 
         wrap.addView(row1, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -145,22 +179,54 @@ public class HomeActivity extends BaseActivity {
 
         root.addView(wrap, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        root.addView(focusRing, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
         setContentView(root);
 
         liveCard.requestFocus();
         loadCovers();
         refreshMyAvatar();
+        pickBackground();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         refreshLoginState();
+        refreshHistoryCount();
+    }
+
+    /** 每次打开首页换下一张海报（持久化上次索引，不会连续重复） */
+    private void pickBackground() {
+        SharedPreferences sp = getSharedPreferences(SP, MODE_PRIVATE);
+        int last = sp.getInt(BG_LAST_KEY, -1);
+        int next;
+        if (last < 0) {
+            next = (int) (System.currentTimeMillis() % BG_SLIDES.length);
+        } else {
+            next = (last + 1) % BG_SLIDES.length;
+        }
+        sp.edit().putInt(BG_LAST_KEY, next).apply();
+        ImageLoader.get().loadLarge(RELAY + BG_SLIDES[next], 900, new ImageLoader.OnBitmap() {
+            public void done(final Bitmap b) {
+                if (b == null || bgBack == null) return;
+                bgBack.setImageBitmap(b);
+                bgBack.setAlpha(0f);
+                bgBack.animate().alpha(1f).setDuration(500).start();
+            }
+        });
+    }
+
+    private void refreshHistoryCount() {
+        if (historySub == null) return;
+        int n = HistoryStore.list(this).size();
+        historySub.setText(n > 0 ? (n + " 条记录 · 继续观看") : "看过的视频和直播");
     }
 
     // ───────────────────── 背景封面 ─────────────────────
 
-    /** 三张卡用生成好的背景图（/bg/*.jpg），只额外拉一次在播数量 */
+    /** 拉一次在播数量 + 我的头像；整屏背景由海报轮播负责 */
     private void loadCovers() {
         new Thread(new Runnable() {
             public void run() {
@@ -175,9 +241,6 @@ public class HomeActivity extends BaseActivity {
                 final int fTotal = total;
                 runOnUiThread(new Runnable() {
                     public void run() {
-                        if (liveBg != null) ImageLoader.get().load(Cache.img(RELAY + "/bg/live.jpg", 900), liveBg, dp(900));
-                        if (followBg != null) ImageLoader.get().load(Cache.img(RELAY + "/bg/follow.jpg", 900), followBg, dp(900));
-                        if (feedBg != null) ImageLoader.get().load(Cache.img(RELAY + "/bg/feed.jpg", 900), feedBg, dp(900));
                         if (accountAvatar != null) {
                             long slot = System.currentTimeMillis() / 3600000L;   // 每小时换一次key
                             ImageLoader.get().load(Cache.img(RELAY + "/bg/me.jpg?v=" + slot, 300),
@@ -280,47 +343,52 @@ public class HomeActivity extends BaseActivity {
         }
     }
 
-    private LinearLayout.LayoutParams cardLp(boolean left) {
+    private LinearLayout.LayoutParams cardLp(float weight, boolean left) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+                ViewGroup.LayoutParams.MATCH_PARENT, weight);
         if (left) lp.rightMargin = dp(18);
         return lp;
     }
 
     // ───────────────────── 卡片 ─────────────────────
 
-    /** kind: 0 直播 / 1 关注 / 2 推荐 / 3 账号 */
+    /** kind: 0 直播 / 1 关注 / 2 推荐 / 3 账号 / 4 历史 */
     private FrameLayout card(int kind, final String title, final String desc, String accent,
                              final Runnable action) {
+        final int accentInt = Color.parseColor(accent);
         final FrameLayout box = new FrameLayout(this);
         box.setFocusable(true);
         box.setFocusableInTouchMode(true);
-        box.setBackground(cardBg(false));
+        box.setBackground(cardBg(false, accentInt));
 
         // 背景缩略图（圆角同卡片）
         final RoundedImageView bg = new RoundedImageView(this, dp(18));
         bg.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        if (kind == 3) {
+        if (kind == 3 || kind == 4) {
             GradientDrawable plain = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
                     new int[]{0xFF23232C, 0xFF121216});
             bg.setBackground(plain);
         } else {
             bg.setBackgroundColor(Color.parseColor("#15151B"));
         }
+        bg.setVisibility(View.GONE);
         box.addView(bg, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // 蒙层：左深右浅
+        // 玻璃卡内的左深右浅蒙层，右侧透出整屏海报
         final View scrim = new View(this);
-        scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{0xFA0A0A0D, 0xE60A0A0D, 0x590A0A0D}));
+        GradientDrawable scrimBg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{0x800A0A0D, 0x260A0A0D, 0x00000000});
+        scrimBg.setCornerRadius(dp(18));
+        scrim.setBackground(scrimBg);
+        scrim.setVisibility(View.GONE);
         box.addView(scrim, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         // 文字内容
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.HORIZONTAL);
-        content.setPadding(dp(24), dp(24), dp(24), dp(24));
+        content.setPadding(dp(24), dp(24), kind == 3 ? dp(154) : dp(24), dp(24));
 
         final View bar = new View(this);
         final GradientDrawable barBg = new GradientDrawable();
@@ -341,15 +409,17 @@ public class HomeActivity extends BaseActivity {
         t.setTextColor(Color.WHITE);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 30);
         t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        t.setShadowLayer(dp(6), 0, dp(1), 0xCC000000);
+        t.setShadowLayer(dp(4), 0, dp(1), 0xAA000000);
         text.addView(t);
 
         final TextView sub = new TextView(this);
         sub.setText(desc);
-        sub.setTextColor(Color.parseColor("#D2D2DC"));
+        sub.setTextColor(Color.parseColor("#E0E0EA"));
         sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         sub.setPadding(0, dp(8), 0, 0);
-        sub.setShadowLayer(dp(4), 0, dp(1), 0xCC000000);
+        sub.setMaxLines(1);
+        sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        sub.setShadowLayer(dp(3), 0, dp(1), 0xAA000000);
         text.addView(sub);
 
         content.addView(text, new LinearLayout.LayoutParams(0,
@@ -362,20 +432,20 @@ public class HomeActivity extends BaseActivity {
             final TextView initial = new TextView(this);
             initial.setText("我");
             initial.setTextColor(0x66FFFFFF);
-            initial.setTextSize(TypedValue.COMPLEX_UNIT_SP, 52);
+            initial.setTextSize(TypedValue.COMPLEX_UNIT_SP, 44);
             initial.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
             initial.setGravity(Gravity.CENTER);
-            FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(dp(170), dp(170));
+            FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(dp(128), dp(128));
             ilp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
-            ilp.rightMargin = dp(34);
+            ilp.rightMargin = dp(28);
             box.addView(initial, ilp);
             accountInitial = initial;
 
             RoundedImageView av = new RoundedImageView(this, dp(70));   // 圆形头像
             av.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            FrameLayout.LayoutParams alp = new FrameLayout.LayoutParams(dp(140), dp(140));
+            FrameLayout.LayoutParams alp = new FrameLayout.LayoutParams(dp(104), dp(104));
             alp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
-            alp.rightMargin = dp(49);
+            alp.rightMargin = dp(40);
             box.addView(av, alp);
             accountAvatar = av;
 
@@ -385,11 +455,19 @@ public class HomeActivity extends BaseActivity {
             rg.setColor(0x00000000);
             rg.setStroke(dp(2), 0x24FFFFFF);
             ring.setBackground(rg);
-            FrameLayout.LayoutParams rlp = new FrameLayout.LayoutParams(dp(170), dp(170));
+            FrameLayout.LayoutParams rlp = new FrameLayout.LayoutParams(dp(128), dp(128));
             rlp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
-            rlp.rightMargin = dp(34);
+            rlp.rightMargin = dp(28);
             box.addView(ring, rlp);
         }
+
+        // 焦点/边界描边必须画在最上层，否则会被封面图盖住
+        final View borderView = new View(this);
+        borderView.setFocusable(false);
+        borderView.setClickable(false);
+        borderView.setBackground(borderBg(false, accentInt));
+        box.addView(borderView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         // 暴露给外部做动态更新
         if (kind == 0) {
@@ -400,20 +478,25 @@ public class HomeActivity extends BaseActivity {
             followBg = bg;
         } else if (kind == 2) {
             feedBg = bg;
+        } else if (kind == 4) {
+            historySub = sub;
+            historyBg = bg;
         } else {
             accountSub = sub;
             accountBg = bg;
-            scrim.setAlpha(0.9f);      // 账号卡图只是衬底，压更暗
         }
 
-        final String accentColor = accent;
         box.setOnFocusChangeListener(new View.OnFocusChangeListener() {
             public void onFocusChange(View v, boolean has) {
-                v.setBackground(cardBg(has));
-                v.animate().scaleX(has ? 1.03f : 1f).scaleY(has ? 1.03f : 1f)
-                        .setDuration(120).start();
-                barBg.setColor(has ? Color.WHITE : Color.parseColor(accentColor));
-                scrim.animate().alpha(has ? 0.7f : 1f).setDuration(120).start();
+                if (has) {
+                    if (focusRing != null) focusRing.focusOn(v, accentInt, true);
+                    borderView.animate().alpha(0f).setDuration(110).start();
+                    sub.setTextColor(Color.WHITE);
+                } else {
+                    borderView.animate().alpha(1f).setDuration(140).start();
+                    sub.setTextColor(Color.parseColor("#E0E0EA"));
+                }
+                barBg.setColor(accentInt);
             }
         });
         box.setOnClickListener(new View.OnClickListener() {
@@ -428,13 +511,33 @@ public class HomeActivity extends BaseActivity {
         return box;
     }
 
-    private GradientDrawable cardBg(boolean focused) {
+    private GradientDrawable cardBg(boolean focused, int accent) {
         GradientDrawable g = new GradientDrawable();
-        g.setCornerRadius(dp(18));
-        g.setColor(Color.parseColor("#131318"));
-        g.setStroke(dp(focused ? 2 : 1),
-                focused ? Color.parseColor("#FF2C55") : Color.parseColor("#26262E"));
+        g.setCornerRadius(dp(22));
+        g.setColor(0x00000000);       // 透明卡：只留轮廓
         return g;
+    }
+
+    /** 描边叠在最上层：未选中 2dp 灰边，选中 4dp 白边 + 彩色外发光 */
+    private Drawable borderBg(boolean focused, int accent) {
+        if (!focused) {
+            GradientDrawable g = new GradientDrawable();
+            g.setCornerRadius(dp(22));
+            g.setColor(Color.TRANSPARENT);
+            g.setStroke(dp(1.5f), 0x66FFFFFF);
+            return g;
+        }
+        GradientDrawable glow = new GradientDrawable();
+        glow.setCornerRadius(dp(25));
+        glow.setColor(Color.TRANSPARENT);
+        glow.setStroke(dp(6), (accent & 0x00FFFFFF) | 0x33000000);
+        GradientDrawable border = new GradientDrawable();
+        border.setCornerRadius(dp(22));
+        border.setColor(Color.TRANSPARENT);
+        border.setStroke(dp(2), accent);
+        LayerDrawable ld = new LayerDrawable(new Drawable[]{glow, border});
+        ld.setLayerInset(1, dp(1), dp(1), dp(1), dp(1));
+        return ld;
     }
 
     /** 登录态胶囊 */

@@ -82,6 +82,10 @@ public class PlayerActivity extends BaseActivity implements SurfaceHolder.Callba
     private String ua;
     private String title = "";
     private String author = "";
+    private String cover = "";
+    /** 从历史进入时要跳到的位置（毫秒） */
+    private int pendingSeekMs = 0;
+    private long lastHistorySaveAt = 0;
 
     /**
      * 原生播放队列。
@@ -101,9 +105,10 @@ public class PlayerActivity extends BaseActivity implements SurfaceHolder.Callba
         final String awemeId;
         final String uid;
         final String secUid;
+        final String cover;
         final int followStatus;
 
-        QueueItem(String u, String t, String a, String id, String n, String s, int f) {
+        QueueItem(String u, String t, String a, String id, String n, String s, int f, String c) {
             url = u;
             title = t == null ? "" : t;
             author = a == null ? "" : a;
@@ -111,6 +116,7 @@ public class PlayerActivity extends BaseActivity implements SurfaceHolder.Callba
             uid = n == null ? "" : n;
             secUid = s == null ? "" : s;
             followStatus = f;
+            cover = c == null ? "" : c;
         }
     }
 
@@ -151,6 +157,13 @@ public class PlayerActivity extends BaseActivity implements SurfaceHolder.Callba
                         seekBar.setProgress((int) ((long) pos * 1000 / dur));
                     }
                     watchStall(pos);
+                    if (awemeId.length() > 0) {
+                        long now = System.currentTimeMillis();
+                        if (now - lastHistorySaveAt >= 5000) {
+                            lastHistorySaveAt = now;
+                            HistoryStore.updateVideoProgress(PlayerActivity.this, awemeId, pos, dur);
+                        }
+                    }
                 } catch (Exception ignored) {
                 }
             }
@@ -232,6 +245,8 @@ public class PlayerActivity extends BaseActivity implements SurfaceHolder.Callba
         ua = it.getStringExtra("ua");
         title = safe(it.getStringExtra("title"));
         author = safe(it.getStringExtra("author"));
+        cover = safe(it.getStringExtra("cover"));
+        pendingSeekMs = it.getIntExtra("startMs", 0);
         awemeId = safe(it.getStringExtra("awemeId"));
         authorUid = safe(it.getStringExtra("authorUid"));
         authorSecUid = safe(it.getStringExtra("authorSecUid"));
@@ -498,7 +513,19 @@ public class PlayerActivity extends BaseActivity implements SurfaceHolder.Callba
                         }
                     });
                     // 不设 setFixedSize：SurfaceView 的缓冲区由 MediaPlayer 自己配，手动设会闪抖
+                    int resume = pendingSeekMs;
+                    pendingSeekMs = 0;
+                    if (resume > 0) {
+                        try {
+                            if (m.getDuration() <= 0 || resume < m.getDuration() - 2000) m.seekTo(resume);
+                        } catch (Exception ignored) {
+                        }
+                    }
                     m.start();
+                    if (awemeId.length() > 0) {
+                        HistoryStore.addVideo(PlayerActivity.this, awemeId, title, author,
+                                cover, resume, m.getDuration());
+                    }
                     prefetchNext();
                     Log.i(TAG, "NATIVE prepared " + m.getVideoWidth() + "x" + m.getVideoHeight()
                             + " dur=" + m.getDuration());
@@ -618,6 +645,8 @@ public class PlayerActivity extends BaseActivity implements SurfaceHolder.Callba
                 videoUrl = url;
                 if (t != null) title = t;
                 if (a != null) author = a;
+                cover = "";
+                pendingSeekMs = 0;
                 syncQueuePos();
                 if (statusView != null) statusView.setText("切换中…");
                 openPlayer();
@@ -653,12 +682,13 @@ public class PlayerActivity extends BaseActivity implements SurfaceHolder.Callba
                         String n = grab(json, e, "n");
                         String sc = grab(json, e, "s");
                         String fs = grab(json, e, "f");
+                        String c = grab(json, e, "c");
                         int f = 0;
                         try {
                             f = Integer.parseInt(fs);
                         } catch (Exception ignored) {
                         }
-                        if (u.startsWith("http")) list.add(new QueueItem(u, t, a, id, n, sc, f));
+                        if (u.startsWith("http")) list.add(new QueueItem(u, t, a, id, n, sc, f, c));
                         i = e + 1;
                     }
                 } catch (Exception ex) {
@@ -765,6 +795,7 @@ public class PlayerActivity extends BaseActivity implements SurfaceHolder.Callba
         authorUid = x.uid;
         authorSecUid = x.secUid;
         feedFollowStatus = x.followStatus;
+        cover = x.cover;
     }
 
     /** 队列里还有下一条就直接用，没有才回网页找 */
@@ -779,6 +810,7 @@ public class PlayerActivity extends BaseActivity implements SurfaceHolder.Callba
         videoUrl = it.url;
         title = it.title;
         author = it.author;
+        pendingSeekMs = 0;
         useQueueItem(it);
         if (commentsPanel != null && commentsPanel.isOpen()) {
             commentsPanel.close();
@@ -948,9 +980,19 @@ public class PlayerActivity extends BaseActivity implements SurfaceHolder.Callba
         }
     }
 
+    private void saveProgressNow() {
+        if (awemeId.length() == 0 || mp == null || !prepared) return;
+        try {
+            HistoryStore.updateVideoProgress(PlayerActivity.this, awemeId,
+                    mp.getCurrentPosition(), mp.getDuration());
+        } catch (Exception ignored) {
+        }
+    }
+
     @Override
     protected void onPause() {
         super.onPause();
+        saveProgressNow();
         if (mp != null && prepared) {
             try {
                 mp.pause();
@@ -962,6 +1004,7 @@ public class PlayerActivity extends BaseActivity implements SurfaceHolder.Callba
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        saveProgressNow();
         CURRENT = null;
         releasePlayer();
     }

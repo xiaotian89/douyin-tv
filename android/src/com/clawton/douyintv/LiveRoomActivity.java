@@ -207,6 +207,8 @@ public class LiveRoomActivity extends BaseActivity implements SurfaceHolder.Call
         if (url == null || url.length() == 0) {
             toast("没有拿到直播地址");
             finish();
+        } else if (webRid.length() > 0) {
+            HistoryStore.addLive(this, webRid, nick, title, safe(getIntent().getStringExtra("avatar")));
         }
     }
 
@@ -839,7 +841,17 @@ public class LiveRoomActivity extends BaseActivity implements SurfaceHolder.Call
                                 }
                             }, 600);
                         } else {
-                            statusView.setText("网络不稳，按 OK 重试");
+                            // 主播下播时播放器可能一直停在缓冲、不抛 error；
+                            // 看门狗重连 5 次仍无画面就按直播结束返回列表，不能原地卡住。
+                            statusView.setText("直播已结束，返回列表…");
+                            Log.i(TAG, "LIVE 看门狗重试用尽，判定已下播，1.2s 后返回列表");
+                            ending = true;
+                            ui.removeCallbacksAndMessages(null);
+                            ui.postDelayed(new Runnable() {
+                                public void run() {
+                                    if (!isFinishing()) finish();
+                                }
+                            }, 1200);
                         }
                     }
                 }

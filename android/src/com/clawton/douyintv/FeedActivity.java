@@ -136,6 +136,8 @@ public class FeedActivity extends BaseActivity {
         tabBar.addView(tabs[1]);
         TextView liveTab = makeTab("直播", -1);
         tabBar.addView(liveTab);
+        TextView historyTab = makeTab("历史", -2);
+        tabBar.addView(historyTab);
 
         titleBar = new TextView(this);
         titleBar.setTextColor(Color.parseColor("#9E9E9E"));
@@ -257,7 +259,9 @@ public class FeedActivity extends BaseActivity {
         });
         t.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
-                if (target < 0) {
+                if (target == -2) {
+                    startActivity(new Intent(FeedActivity.this, HistoryActivity.class));
+                } else if (target < 0) {
                     startActivity(new Intent(FeedActivity.this, LiveGridActivity.class));
                 } else {
                     load(target);
@@ -1013,6 +1017,7 @@ public class FeedActivity extends BaseActivity {
         i.putExtra("authorUid", it.uid);
         i.putExtra("authorSecUid", it.secUid);
         i.putExtra("followStatus", it.followStatus);
+        i.putExtra("cover", it.cover);
         i.putExtra("ua", Api.desktopUa());
         i.putExtra("vw", it.vw);
         i.putExtra("vh", it.vh);

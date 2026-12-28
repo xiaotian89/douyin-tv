@@ -79,8 +79,17 @@ public class ImageLoader {
         void done(Bitmap b);
     }
 
-    /** 只要位图，不要 ImageView */
+    /** 只要位图，不要 ImageView（上限 640，保护 2G 盒子） */
     public void load(final String url, final int reqW, final OnBitmap cb) {
+        loadBitmap(url, reqW, 640, cb);
+    }
+
+    /** 首页整屏背景：允许到 1400px，保持大字和海报清晰 */
+    public void loadLarge(final String url, final int reqW, final OnBitmap cb) {
+        loadBitmap(url, reqW, 1400, cb);
+    }
+
+    private void loadBitmap(final String url, final int reqW, final int maxCap, final OnBitmap cb) {
         if (url == null || url.length() == 0) return;
         final String key = url + "#" + reqW;
         Bitmap hit = cache.get(key);
@@ -90,7 +99,7 @@ public class ImageLoader {
         }
         pool.execute(new Runnable() {
             public void run() {
-                final Bitmap fb = fetch(url, reqW);
+                final Bitmap fb = fetch(url, reqW, maxCap);
                 if (fb == null) return;
                 cache.put(key, fb);
                 ui.post(new Runnable() {
@@ -101,7 +110,7 @@ public class ImageLoader {
     }
 
     /** 同步下载（已在工作线程里调用） */
-    private Bitmap fetch(String url, int reqW) {
+    private Bitmap fetch(String url, int reqW, int maxCap) {
         HttpURLConnection c = null;
         try {
             c = (HttpURLConnection) new URL(url).openConnection();
@@ -115,7 +124,7 @@ public class ImageLoader {
             BitmapFactory.decodeStream(in, null, o);
             in.close();
             int sample = 1;
-            int maxW = Math.min(reqW * 2, 640);
+            int maxW = Math.min(reqW * 2, maxCap);
             while (o.outWidth > 0 && o.outWidth / sample > maxW && sample < 8) sample *= 2;
             c.disconnect();
             c = (HttpURLConnection) new URL(url).openConnection();
@@ -138,6 +147,14 @@ public class ImageLoader {
     }
 
     public void load(final String url, final ImageView view, final int reqW) {
+        loadInternal(url, view, reqW, 640);
+    }
+
+    public void loadLarge(final String url, final ImageView view, final int reqW) {
+        loadInternal(url, view, reqW, 1400);
+    }
+
+    private void loadInternal(final String url, final ImageView view, final int reqW, final int maxCap) {
         if (url == null || url.length() == 0) return;
         final String key = url + "#" + reqW;
         Bitmap hit = cache.get(key);
@@ -181,7 +198,7 @@ public class ImageLoader {
                     in.close();
                     int sample = 1;
                     // 绝对上限 640px：太大了每张解码占几 MB，20 张就 OOM（2G 盒子实测）
-                    int maxW = Math.min(reqW * 2, 640);
+                    int maxW = Math.min(reqW * 2, maxCap);
                     while (o.outWidth > 0 && o.outWidth / sample > maxW && sample < 8) sample *= 2;
                     c.disconnect();
                     c = (HttpURLConnection) new URL(url).openConnection();
