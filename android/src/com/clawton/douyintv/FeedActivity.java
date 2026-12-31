@@ -123,22 +123,6 @@ public class FeedActivity extends BaseActivity {
         head.addView(logo, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        tabBar = new LinearLayout(this);
-        tabBar.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tlp.leftMargin = dp(26);
-        head.addView(tabBar, tlp);
-
-        tabs[0] = makeTab("推荐", MODE_FEED);
-        tabs[1] = makeTab("关注", MODE_FOLLOW);
-        tabBar.addView(tabs[0]);
-        tabBar.addView(tabs[1]);
-        TextView liveTab = makeTab("直播", -1);
-        tabBar.addView(liveTab);
-        TextView historyTab = makeTab("历史", -2);
-        tabBar.addView(historyTab);
-
         titleBar = new TextView(this);
         titleBar.setTextColor(Color.parseColor("#9E9E9E"));
         titleBar.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
@@ -157,7 +141,7 @@ public class FeedActivity extends BaseActivity {
         col.addView(gridBox, gbp);
 
         grid = new GridView(this);
-        grid.setNumColumns(4);
+        grid.setNumColumns(5);
         grid.setHorizontalSpacing(dp(16));
         grid.setVerticalSpacing(dp(20));
         grid.setPadding(0, dp(4), 0, dp(16));
@@ -1062,7 +1046,7 @@ public class FeedActivity extends BaseActivity {
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent e) {
         // 焦点在页签上时，按下键直接跳进网格，少按一次
-        if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN && tabBar.hasFocus()) {
+        if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN && tabBar != null && tabBar.hasFocus()) {
             grid.requestFocus();
             return true;
         }
@@ -1098,8 +1082,12 @@ public class FeedActivity extends BaseActivity {
             final Item it = items.get(pos);
             FrameLayout card = new FrameLayout(FeedActivity.this);
             boolean follow = (mode == MODE_FOLLOW);
-            int w = dp(300);
-            int imgH = follow ? dp(300) : dp(240);   // 海报区：作者卡方形，作品卡竖一点
+            // 按屏幕实宽算 5 列，别用固定 dp 宽度把第 5 列挤出屏幕
+            int screenW = getResources().getDisplayMetrics().widthPixels;
+            int side = dp(34);
+            int gap = dp(16);
+            int w = (screenW - side * 2 - gap * 4) / 5;
+            int imgH = follow ? w : w * 4 / 5;   // 海报区：作者卡方形，作品卡竖一点
             int h = imgH + dp(52);
             card.setLayoutParams(new GridView.LayoutParams(w, h));
 

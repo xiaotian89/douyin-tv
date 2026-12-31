@@ -24,6 +24,7 @@ public class HistoryStore {
         public long ts = 0;
         public long position = 0;       // 视频上次位置，毫秒
         public long duration = 0;
+        public int liveStatus = 0;      // 直播：0=未知 2=在播 4=已关播
     }
 
     private static SharedPreferences sp(Context c) {
@@ -48,6 +49,7 @@ public class HistoryStore {
                 e.ts = o.optLong("ts", 0);
                 e.position = o.optLong("position", 0);
                 e.duration = o.optLong("duration", 0);
+                e.liveStatus = o.optInt("liveStatus", 0);
                 if (e.id.length() > 0) out.add(e);
             }
         } catch (Exception ignored) {
@@ -70,6 +72,7 @@ public class HistoryStore {
                 o.put("ts", e.ts);
                 o.put("position", e.position);
                 o.put("duration", e.duration);
+                o.put("liveStatus", e.liveStatus);
                 arr.put(o);
             }
             sp(c).edit().putString(KEY, arr.toString()).apply();
@@ -125,10 +128,27 @@ public class HistoryStore {
         e.author = safe(nick);
         e.title = safe(title).length() > 0 ? title : e.author;
         e.cover = safe(cover);
+        e.liveStatus = 2;
         e.ts = System.currentTimeMillis();
         items.add(0, e);
         if (items.size() > MAX) items = new ArrayList<Entry>(items.subList(0, MAX));
         save(c, items);
+    }
+
+    /** 直播条目：记录最后一次确认的在播状态（2=在播，4=已结束/未开播）。 */
+    public static synchronized void updateLiveState(Context c, String rid, int status) {
+        if (rid == null || rid.length() == 0) return;
+        List<Entry> items = list(c);
+        for (int i = 0; i < items.size(); i++) {
+            Entry e = items.get(i);
+            if ("live".equals(e.type) && rid.equals(e.id)) {
+                if (e.liveStatus != status) {
+                    e.liveStatus = status;
+                    save(c, items);
+                }
+                return;
+            }
+        }
     }
 
     private static long normalizePos(long pos, long duration) {

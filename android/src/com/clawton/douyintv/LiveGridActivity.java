@@ -3,6 +3,7 @@ package com.clawton.douyintv;
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Color;
+import android.graphics.RectF;
 import android.graphics.drawable.GradientDrawable;
 import android.content.SharedPreferences;
 import android.os.Bundle;
@@ -55,6 +56,10 @@ public class LiveGridActivity extends BaseActivity {
     private final List<Room> rooms = new ArrayList<Room>();
     private RoomAdapter adapter;
     private int tab = TAB_RECOMMEND;
+    private FocusRingView focusRing;
+    private final RectF ringClip = new RectF();
+    private final int[] ringLoc = new int[2];
+    private final int[] ringRootLoc = new int[2];
     /** 页签栏是否持有焦点：列表晚到时的自动聚焦不能把焦点从页签上抢走 */
     private boolean tabFocused = false;
     private int failCount = 0;
@@ -110,7 +115,6 @@ public class LiveGridActivity extends BaseActivity {
         tlp.leftMargin = dp(26);
         head.addView(tabBar, tlp);
         tabBar.addView(makeTab("我的关注", TAB_FOLLOW));
-        tabBar.addView(makeTab("推荐直播", TAB_RECOMMEND));
 
         titleBar = new TextView(this);
         titleBar.setTextColor(Color.parseColor("#9E9E9E"));
@@ -144,6 +148,7 @@ public class LiveGridActivity extends BaseActivity {
 
             public void onScroll(android.widget.AbsListView v, int first, int visible, int total) {
                 if (total > 0 && first + visible >= total - 5) loadMoreLive();
+                refreshRing(false);
             }
         });
 
@@ -161,16 +166,24 @@ public class LiveGridActivity extends BaseActivity {
         });
         grid.setOnFocusChangeListener(new View.OnFocusChangeListener() {
             public void onFocusChange(View v, boolean has) {
-                if (has) tabFocused = false;
+                if (has) {
+                    tabFocused = false;
+                    grid.post(new Runnable() { public void run() { refreshRing(false); } });
+                } else if (focusRing != null) {
+                    focusRing.hide();
+                }
             }
         });
         grid.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
             public void onItemSelected(android.widget.AdapterView<?> p, View v, int pos, long id) {
                 adapter.selPos = pos;
                 adapter.notifyDataSetChanged();
+                // 复用的是同一行 View 时 notifyDataSetChanged 不会重建；等下一帧量好位置再挪焦点框
+                grid.postDelayed(new Runnable() { public void run() { refreshRing(true); } }, 30);
             }
 
             public void onNothingSelected(android.widget.AdapterView<?> p) {
+                if (focusRing != null) focusRing.hide();
             }
         });
         grid.setOnKeyListener(new View.OnKeyListener() {
@@ -224,6 +237,12 @@ public class LiveGridActivity extends BaseActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         root.addView(col, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // 焦点框放在全屏最上层：网格外圈的发光不会被 GridView/box 边界裁掉
+        focusRing = new FocusRingView(this);
+        focusRing.setRadiusDp(12);
+        root.addView(focusRing, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
 
@@ -2041,7 +2060,7 @@ public class LiveGridActivity extends BaseActivity {
             int gap = dp(14);
             int cardW = (screenW - side * 2 - gap * 4) / 5;
             int coverH = cardW * 9 / 16;
-            int infoH = dp(54);
+            int infoH = dp(58);
             int cardH = coverH + infoH;
 
             LinearLayout card = new LinearLayout(LiveGridActivity.this);
@@ -2121,7 +2140,7 @@ public class LiveGridActivity extends BaseActivity {
             // 信息条：主播昵称 + 标题
             LinearLayout info = new LinearLayout(LiveGridActivity.this);
             info.setOrientation(LinearLayout.VERTICAL);
-            info.setPadding(dp(2), dp(7), dp(2), dp(4));
+            info.setPadding(dp(9), dp(8), dp(9), dp(6));
             card.addView(info, new LinearLayout.LayoutParams(cardW, infoH));
 
             TextView nick = new TextView(LiveGridActivity.this);
@@ -2130,6 +2149,7 @@ public class LiveGridActivity extends BaseActivity {
             nick.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             nick.setMaxLines(1);
             nick.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            nick.setIncludeFontPadding(false);
             info.addView(nick);
 
             TextView title = new TextView(LiveGridActivity.this);
@@ -2138,6 +2158,7 @@ public class LiveGridActivity extends BaseActivity {
             title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
             title.setMaxLines(1);
             title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            title.setIncludeFontPadding(false);
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             tlp.topMargin = dp(2);
@@ -2146,13 +2167,35 @@ public class LiveGridActivity extends BaseActivity {
             GradientDrawable gd = new GradientDrawable();
             gd.setCornerRadius(dp(10));
             gd.setColor(sel ? Color.parseColor("#24242E") : Color.parseColor("#121218"));
-            gd.setStroke(dp(sel ? 2 : 0), Color.parseColor("#FF2C55"));
+            gd.setStroke(0, Color.TRANSPARENT);
             card.setBackground(gd);
             card.setScaleX(sel ? 1.03f : 1f);
             card.setScaleY(sel ? 1.03f : 1f);
             card.setFocusable(false);
             return card;
         }
+    }
+
+    /** 把蓝色焦点框贴到当前选中的卡片；滚动/数据刷新后重新对齐，选中项滚出屏幕则隐藏。 */
+    private void refreshRing(boolean animate) {
+        if (focusRing == null || grid == null) return;
+        View v = grid.getSelectedView();
+        if (v == null || v.getWindowToken() == null || adapter == null || adapter.getCount() == 0) {
+            focusRing.hide();
+            return;
+        }
+        int top = v.getTop();
+        int bottom = v.getBottom();
+        if (bottom <= grid.getPaddingTop() || top >= grid.getHeight() - grid.getPaddingBottom()) {
+            focusRing.hide();
+            return;
+        }
+        grid.getLocationInWindow(ringLoc);
+        focusRing.getLocationInWindow(ringRootLoc);
+        // 裁切范围用整层焦点框（全屏），只受屏幕边缘限制，保留第一排/最右列的发光
+        ringClip.set(0, 0, focusRing.getWidth(), focusRing.getHeight());
+        focusRing.setClip(ringClip);
+        focusRing.focusOn(v, 0xFF6FD8FF, animate);
     }
 
     private String fmt(int n) {

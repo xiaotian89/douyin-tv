@@ -4,6 +4,7 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.RectF;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -19,6 +20,8 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.view.ViewTreeObserver;
+import android.widget.AbsListView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -45,6 +48,11 @@ public class HistoryActivity extends BaseActivity {
     private ListView list;
     private TextView emptyView;
     private HistoryAdapter adapter;
+    private FocusRingView focusRing;
+    private View selectedRow;
+    private final RectF clipRect = new RectF();
+    private final int[] locTmp = new int[2];
+    private final int[] locRoot = new int[2];
 
     private int dp(float v) {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v,
@@ -87,7 +95,7 @@ public class HistoryActivity extends BaseActivity {
         list = new ListView(this);
         list.setDivider(new ColorDrawable(0x22FFFFFF));
         list.setDividerHeight(dp(1));
-        list.setSelector(new ColorDrawable(0x33FF2C55));
+        list.setSelector(new ColorDrawable(0x336FD8FF));
         list.setVerticalScrollBarEnabled(false);
         list.setPadding(0, dp(12), 0, dp(20));
         list.setClipToPadding(false);
@@ -118,6 +126,33 @@ public class HistoryActivity extends BaseActivity {
         root.addView(emptyView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        focusRing = new FocusRingView(this);
+        root.addView(focusRing, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        list.setSelector(new ColorDrawable(0x00000000));
+        list.setOnScrollListener(new AbsListView.OnScrollListener() {
+            public void onScrollStateChanged(AbsListView v, int state) {
+                refreshRing();
+            }
+            public void onScroll(AbsListView v, int first, int visible, int total) {
+                refreshRing();
+            }
+        });
+        list.getViewTreeObserver().addOnGlobalLayoutListener(
+            new ViewTreeObserver.OnGlobalLayoutListener() {
+                public void onGlobalLayout() {
+                    if (selectedRow != null) focusRing.focusOn(selectedRow, 0xFF6FD8FF, false);
+                }
+            });
+        list.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
+                selectedRow = v;
+                if (v != null) focusRing.focusOn(v, 0xFF6FD8FF, true);
+            }
+            public void onNothingSelected(AdapterView<?> p) {
+                selectedRow = null;
+            }
+        });
         setContentView(root);
         load(true);
     }
@@ -136,6 +171,70 @@ public class HistoryActivity extends BaseActivity {
         emptyView.setVisibility(has ? View.GONE : View.VISIBLE);
         list.setVisibility(has ? View.VISIBLE : View.GONE);
         if (has && requestFocus) list.requestFocus();
+        refreshLiveStates(has);
+    }
+
+    /** 打开历史页时，逐条问中继：已关播的标成「已关播」，不再用旧的在播状态。 */
+    private void refreshLiveStates(final boolean hasItems) {
+        final List<HistoryStore.Entry> snap = new ArrayList<HistoryStore.Entry>();
+        for (HistoryStore.Entry e : items) {
+            if ("live".equals(e.type) && e.id != null && e.id.length() >= 6) snap.add(e);
+        }
+        if (snap.isEmpty()) return;
+        new Thread(new Runnable() {
+            public void run() {
+                for (final HistoryStore.Entry e : snap) {
+                    final int st = queryLive(e.id);
+                    if (st < 0) continue;   // 探测失败不覆盖上次已知状态
+                    ui.post(new Runnable() {
+                        public void run() {
+                            HistoryStore.updateLiveState(HistoryActivity.this, e.id, st);
+                            e.liveStatus = st;
+                            if (adapter != null) adapter.notifyDataSetChanged();
+                            if (hasItems && list != null) refreshRing();
+                        }
+                    });
+                }
+            }
+        }).start();
+    }
+
+    /** 列表滚动或条目重绑后，把焦点框重新贴到当前选中行；行已滚出屏幕时隐藏，避免停在空白处。 */
+    private void refreshRing() {
+        if (focusRing == null) return;
+        list.getLocationInWindow(locTmp);
+        focusRing.getLocationInWindow(locRoot);
+        clipRect.set(locTmp[0] - locRoot[0], locTmp[1] - locRoot[1],
+                locTmp[0] - locRoot[0] + list.getWidth(), locTmp[1] - locRoot[1] + list.getHeight());
+        focusRing.setClip(clipRect);
+        if (selectedRow == null || selectedRow.getParent() == null
+                || selectedRow.getTop() + selectedRow.getHeight() <= list.getTop()
+                || selectedRow.getTop() >= list.getBottom()) {
+            focusRing.hide();
+            return;
+        }
+        focusRing.focusOn(selectedRow, 0xFF6FD8FF, false);
+    }
+
+    private int queryLive(String rid) {
+        try {
+            HttpURLConnection c = (HttpURLConnection)
+                    new URL(RELAY + "/room?rid=" + rid).openConnection();
+            c.setConnectTimeout(5000);
+            c.setReadTimeout(8000);
+            c.setUseCaches(false);
+            InputStream in = c.getInputStream();
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            byte[] buf = new byte[2048];
+            int n;
+            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+            in.close();
+            JSONObject j = new JSONObject(new String(bo.toByteArray(), "UTF-8"));
+            if (j.optBoolean("ok") && j.has("status")) return j.optInt("status", -1);
+        } catch (Exception ex) {
+            android.util.Log.i(TAG, "历史直播状态查询失败 " + ex);
+        }
+        return -1;
     }
 
     private void open(final HistoryStore.Entry e) {
@@ -324,10 +423,18 @@ public class HistoryActivity extends BaseActivity {
             String who = e.author == null || e.author.length() == 0 ? "未知作者" : e.author;
             h.meta.setText(who + " · " + timeText(e.ts));
             if ("live".equals(e.type)) {
-                h.sub.setText("点击进入直播间");
+                if (e.liveStatus == 4) {
+                    h.sub.setText("已关播 · 点击查看是否重新开播");
+                    h.sub.setTextColor(Color.parseColor("#FF8A8A"));
+                } else {
+                    h.sub.setText(e.liveStatus == 2 ? "在播 · 点击进入直播间" : "点击进入直播间");
+                    h.sub.setTextColor(Color.parseColor("#25F4EE"));
+                }
             } else if (e.position > 0) {
+                h.sub.setTextColor(Color.parseColor("#25F4EE"));
                 h.sub.setText("看到 " + fmt(e.position) + (e.duration > 0 ? " / " + fmt(e.duration) : " · 点击继续播放"));
             } else {
+                h.sub.setTextColor(Color.parseColor("#25F4EE"));
                 h.sub.setText("点击重新播放");
             }
             if (e.cover != null && e.cover.length() > 0) {
