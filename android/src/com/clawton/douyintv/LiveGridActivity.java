@@ -1997,8 +1997,10 @@ public class LiveGridActivity extends BaseActivity {
                 o.put("q", x.qmap == null ? "" : x.qmap);
                 arr.put(o);
             }
-            i.putExtra("list", arr.toString());
-            i.putExtra("idx", rooms.indexOf(r));
+            // list 太大别塞 Intent（152 间≈345KB，binder 事务 725KB 直接失败、进程被杀）
+            // 同一进程内用静态字段传递，切换台时仍然拿得到整屏列表
+            LiveRoomActivity.sListJson = arr.toString();
+            LiveRoomActivity.sListIdx = rooms.indexOf(r);
         } catch (Exception ignored) {
         }
         i.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);

@@ -90,6 +90,9 @@ public class LiveRoomActivity extends BaseActivity implements SurfaceHolder.Call
     private String webRid = "";
     private String listJson = "";
     private int listIdx = -1;
+    /** 整屏房间列表走静态字段（Intent 塞 345KB 会 binder 失败） */
+    public static String sListJson = "";
+    public static int sListIdx = -1;
     private DanmakuClient dm;
     private RoomPage page;
     private RoomPage chatWeb;
@@ -137,8 +140,10 @@ public class LiveRoomActivity extends BaseActivity implements SurfaceHolder.Call
         title = safe(getIntent().getStringExtra("title"));
         online = getIntent().getIntExtra("online", 0);
         webRid = safe(getIntent().getStringExtra("rid"));
-        listJson = safe(getIntent().getStringExtra("list"));
-        listIdx = getIntent().getIntExtra("idx", -1);
+        listJson = (sListJson == null) ? "" : sListJson;
+        listIdx = sListIdx;
+        if (listJson.length() < 5) listJson = safe(getIntent().getStringExtra("list"));
+        if (listIdx < 0) listIdx = getIntent().getIntExtra("idx", -1);
         quality = getSharedPreferences("dtv", MODE_PRIVATE).getInt("quality", 0);
         try {
             String qm = getIntent().getStringExtra("qmap");
@@ -1051,8 +1056,7 @@ public class LiveRoomActivity extends BaseActivity implements SurfaceHolder.Call
             i.putExtra("online", o.optInt("count"));
             i.putExtra("rid", o.optString("rid"));
             i.putExtra("qmap", o.optString("q"));
-            i.putExtra("list", listJson);
-            i.putExtra("idx", nx);
+            sListIdx = nx;
             i.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
             Log.i(TAG, "LIVE 换台 -> " + nx + "/" + n + " " + o.optString("nick"));
             startActivity(i);
