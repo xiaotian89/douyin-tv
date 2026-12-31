@@ -1138,21 +1138,26 @@ public class FeedActivity extends BaseActivity {
             mp.setMargins(dp(10), 0, dp(10), dp(8));
             card.addView(meta, mp);
 
-            // 卡片底色 + 选中高亮（浅蓝描边，圆角 22dp 更圆润）
-            // 注：作者卡（我的关注）在 GridView 里外圈圆角会被网格裁掉一截，
-            //     所以 author 卡用卡片自身描边做选中态（网格内画得全），
-            //     作品/推荐卡仍保留浮动焦点框。
+            // 卡片底色（圆角 22dp）
+            // 注意：描边如果画在 background 上，会被上面铺满的封面 ImageView 盖掉
+            //       （只剩底部文字区露一条边）→ 选中描边改用最上层覆盖 View 画。
             boolean sel = (pos == adapter.selPos);
-            boolean authorCard = (mode == MODE_FOLLOW);
             GradientDrawable gd = new GradientDrawable();
             gd.setCornerRadius(dp(22));
             gd.setColor(sel ? Color.parseColor("#22222B") : Color.parseColor("#14141A"));
-            gd.setStroke(dp(sel ? 3 : 1),
-                    sel ? Color.parseColor("#6FD8FF") : Color.parseColor("#25252C"));
+            gd.setStroke(dp(1), Color.parseColor("#25252C"));
             card.setBackground(gd);
             card.setClipToOutline(true);
-            card.setScaleX(sel && !authorCard ? 1.03f : 1f);
-            card.setScaleY(sel && !authorCard ? 1.03f : 1f);
+            if (sel) {
+                View ringOverlay = new View(FeedActivity.this);
+                GradientDrawable fg = new GradientDrawable();
+                fg.setCornerRadius(dp(22));
+                fg.setColor(0x00000000);
+                fg.setStroke(dp(3), Color.parseColor("#6FD8FF"));
+                ringOverlay.setBackground(fg);
+                card.addView(ringOverlay, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            }
             card.setFocusable(false);
             return card;
         }
