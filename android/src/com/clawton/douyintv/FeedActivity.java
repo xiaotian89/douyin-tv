@@ -1137,14 +1137,15 @@ public class FeedActivity extends BaseActivity {
             mp.setMargins(dp(10), 0, dp(10), dp(8));
             card.addView(meta, mp);
 
-            // 卡片底色 + 选中高亮
+            // 卡片底色 + 选中高亮（浅蓝描边，圆角 22dp 更圆润）
             boolean sel = (pos == adapter.selPos);
             GradientDrawable gd = new GradientDrawable();
-            gd.setCornerRadius(dp(10));
+            gd.setCornerRadius(dp(22));
             gd.setColor(sel ? Color.parseColor("#22222B") : Color.parseColor("#14141A"));
             gd.setStroke(dp(sel ? 3 : 1),
-                    sel ? Color.parseColor("#FF2C55") : Color.parseColor("#25252C"));
+                    sel ? Color.parseColor("#6FD8FF") : Color.parseColor("#25252C"));
             card.setBackground(gd);
+            card.setClipToOutline(true);
             card.setScaleX(sel ? 1.03f : 1f);
             card.setScaleY(sel ? 1.03f : 1f);
             card.setFocusable(false);

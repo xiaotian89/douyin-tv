@@ -540,17 +540,8 @@ public class HomeActivity extends BaseActivity {
         return ld;
     }
 
-    /** 登录态胶囊 */
-    private void refreshLoginState() {
-        boolean logged = false;
-        String nick = "";
-        try {
-            String ck = CookieManager.getInstance().getCookie("https://www.douyin.com");
-            if (ck != null) logged = ck.contains("sessionid=") || ck.contains("sid_tt=");
-            SharedPreferences sp = getSharedPreferences(SP, MODE_PRIVATE);
-            if (logged) nick = sp.getString("nick", "");
-        } catch (Exception ignored) {
-        }
+    /** 画登录态胶囊：logged=本地cookie或服务端已确认；unknown=正在确认，先不惊吓用户 */
+    private void drawLoginPill(boolean logged, boolean unknown, String nick) {
         GradientDrawable pill = new GradientDrawable();
         pill.setCornerRadius(dp(14));
         if (logged) {
@@ -562,17 +553,42 @@ public class HomeActivity extends BaseActivity {
             if (accountInitial != null) {
                 accountInitial.setText(nick.length() > 0 ? nick.substring(0, 1) : "我");
             }
+        } else if (unknown) {
+            pill.setColor(Color.parseColor("#1A1E24"));
+            pill.setStroke(dp(1), Color.parseColor("#3A4250"));
+            statusView.setText("● 正在确认登录…");
+            statusView.setTextColor(Color.parseColor("#A9B4C4"));
         } else {
             pill.setColor(Color.parseColor("#241A12"));
             pill.setStroke(dp(1), Color.parseColor("#6B4A2F"));
             statusView.setText("● 未登录 · 去「账号」扫码");
             statusView.setTextColor(Color.parseColor("#FFB74D"));
             if (accountSub != null) accountSub.setText("扫码登录");
-            statusView.setBackground(pill);
-            checkServerLogin();
-            return;
         }
         statusView.setBackground(pill);
+    }
+
+    /** 登录态胶囊 */
+    private void refreshLoginState() {
+        boolean logged = false;
+        String nick = "";
+        SharedPreferences sp = getSharedPreferences(SP, MODE_PRIVATE);
+        boolean serverOk = sp.getBoolean("server_ok", false);
+        try {
+            String ck = CookieManager.getInstance().getCookie("https://www.douyin.com");
+            if (ck != null) logged = ck.contains("sessionid=") || ck.contains("sid_tt=");
+            if (logged) nick = sp.getString("nick", "");
+        } catch (Exception ignored) {
+        }
+        if (logged) {
+            drawLoginPill(true, false, nick);
+        } else if (serverOk) {
+            drawLoginPill(true, false, sp.getString("nick", ""));
+        } else {
+            // 还没确认过：先显示在确认，不要先闪「未登录」
+            drawLoginPill(false, true, "");
+        }
+        if (!logged) checkServerLogin();
     }
 
     /** 本地没 cookie 不代表用不了：数据都走 NAS 中继，服务端登录态才是关键 */
@@ -601,9 +617,12 @@ public class HomeActivity extends BaseActivity {
                 }
                 android.util.Log.i("DouyinTV", "serverlogin body=" + body);
                 if (body == null) {
+                    // 之前确认过就保持已登录，不要因为一次超时翻成未登录
+                    final boolean keep = getSharedPreferences(SP, MODE_PRIVATE).getBoolean("server_ok", false);
                     runOnUiThread(new Runnable() {
                         public void run() {
-                            statusView.setText("● 未登录 · 服务端无响应");
+                            if (keep) drawLoginPill(true, false, "");
+                            // 未确认过的保持「正在确认」即可，不写死未登录
                         }
                     });
                     return;
@@ -617,16 +636,28 @@ public class HomeActivity extends BaseActivity {
                 } catch (Exception ignored) {
                 }
                 android.util.Log.i("DouyinTV", "serverlogin ok=" + ok);
-                if (!ok) return;
+                if (!ok) {
+                    // 服务端明确说没登录
+                    getSharedPreferences(SP, MODE_PRIVATE).edit().putBoolean("server_ok", false).apply();
+                    runOnUiThread(new Runnable() {
+                        public void run() {
+                            GradientDrawable g = new GradientDrawable();
+                            g.setCornerRadius(dp(14));
+                            g.setColor(Color.parseColor("#241A12"));
+                            g.setStroke(dp(1), Color.parseColor("#6B4A2F"));
+                            statusView.setText("● 未登录 · 去「账号」扫码");
+                            statusView.setTextColor(Color.parseColor("#FFB74D"));
+                            statusView.setBackground(g);
+                            if (accountSub != null) accountSub.setText("扫码登录");
+                        }
+                    });
+                    return;
+                }
+                getSharedPreferences(SP, MODE_PRIVATE).edit().putBoolean("server_ok", true).apply();
                 runOnUiThread(new Runnable() {
                     public void run() {
-                        GradientDrawable g = new GradientDrawable();
-                        g.setCornerRadius(dp(14));
-                        g.setColor(Color.parseColor("#16241A"));
-                        g.setStroke(dp(1), Color.parseColor("#2F6B3A"));
+                        drawLoginPill(true, false, "");
                         statusView.setText("● 已登录 · 服务器账号");
-                        statusView.setTextColor(Color.parseColor("#7BD88F"));
-                        statusView.setBackground(g);
                         if (accountSub != null) accountSub.setText("已登录");
                     }
                 });
