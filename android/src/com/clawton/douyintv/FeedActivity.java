@@ -156,6 +156,7 @@ public class FeedActivity extends BaseActivity {
 
                 if (mode == MODE_FEED && pos >= items.size() - 5) loadMoreFeed();
             }
+            // 作者卡模式下浮动焦点框会被网格裁切，改用卡片自身描边（见 getView）
 
             public void onNothingSelected(android.widget.AdapterView<?> p) {
             }
@@ -1138,7 +1139,11 @@ public class FeedActivity extends BaseActivity {
             card.addView(meta, mp);
 
             // 卡片底色 + 选中高亮（浅蓝描边，圆角 22dp 更圆润）
+            // 注：作者卡（我的关注）在 GridView 里外圈圆角会被网格裁掉一截，
+            //     所以 author 卡用卡片自身描边做选中态（网格内画得全），
+            //     作品/推荐卡仍保留浮动焦点框。
             boolean sel = (pos == adapter.selPos);
+            boolean authorCard = (mode == MODE_FOLLOW);
             GradientDrawable gd = new GradientDrawable();
             gd.setCornerRadius(dp(22));
             gd.setColor(sel ? Color.parseColor("#22222B") : Color.parseColor("#14141A"));
@@ -1146,8 +1151,8 @@ public class FeedActivity extends BaseActivity {
                     sel ? Color.parseColor("#6FD8FF") : Color.parseColor("#25252C"));
             card.setBackground(gd);
             card.setClipToOutline(true);
-            card.setScaleX(sel ? 1.03f : 1f);
-            card.setScaleY(sel ? 1.03f : 1f);
+            card.setScaleX(sel && !authorCard ? 1.03f : 1f);
+            card.setScaleY(sel && !authorCard ? 1.03f : 1f);
             card.setFocusable(false);
             return card;
         }
