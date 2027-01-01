@@ -61,6 +61,10 @@ public class HomeActivity extends BaseActivity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        // 开机自启的静默预热：任务直接退到后台，不占屏；点图标时直接恢复
+        if (getIntent() != null && getIntent().getBooleanExtra("boot_silent", false)) {
+            moveTaskToBack(true);
+        }
         ImageLoader.init(getApplicationContext());
 
         FrameLayout root = new FrameLayout(this);
