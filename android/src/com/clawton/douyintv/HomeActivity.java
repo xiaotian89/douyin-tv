@@ -66,8 +66,6 @@ public class HomeActivity extends BaseActivity {
      */
     /** 本次是不是「开机自启」的静默拉起（见 onResume 里真正退后台） */
     private boolean silentPending = false;
-    /** 静默启动时把界面藏起来（透明+不拦截按键），进程留着预热 */
-    private boolean silentHidden = false;
     private View rootView = null;
 
     private void dbg(String s) {
@@ -245,9 +243,12 @@ public class HomeActivity extends BaseActivity {
         setContentView(root);
         rootView = root;
         if (silentPending) {
-            silentHidden = true;
-            root.setVisibility(View.INVISIBLE);
-            dbg("onCreate: 静默启动，界面已隐藏");
+            // 开机自启：不显示界面（隐藏会被按键卡死，实测 HOME 都回不去），直接 finish。
+            // 进程留着，点图标时正常启动。
+            dbg("onCreate: 静默启动，直接结束界面");
+            silentPending = false;
+            finish();
+            return;
         }
 
         liveCard.requestFocus();
@@ -259,20 +260,6 @@ public class HomeActivity extends BaseActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (silentPending) {
-            silentPending = false;
-            dbg("onResume silent: 保持静默（不显示界面）");
-            return;
-        }
-        if (silentHidden) {
-            // 用户后来点开（onResume 再来一次）→ 恢复显示
-            silentHidden = false;
-            if (rootView != null) {
-                rootView.setVisibility(View.VISIBLE);
-                rootView.setAlpha(1f);
-            }
-            dbg("onResume: 恢复显示");
-        }
         refreshLoginState();
         refreshHistoryCount();
     }
