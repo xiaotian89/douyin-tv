@@ -440,11 +440,34 @@ public class FeedActivity extends BaseActivity {
                     }
                     android.util.Log.i(TAG, "刷新完成 " + acc.size() + " 条，前三 " + ids);
                     feedPage = fromRi + count - 1;
-                    feedCache.clear();
-                    feedCache.addAll(acc);
-                    loadedFeed = true;
-                    swap(acc);
-                    saveFeedCache(acc);
+                    if (!first && !items.isEmpty()) {
+                        // 第二批（后台预取）只往尾部追加，绝不整屏替换，
+                        // 否则用户刚看到的卡片会被刚取回的内容冲掉（=刷新两遍）
+                        List<Item> add = new ArrayList<Item>();
+                        for (int i = 0; i < acc.size(); i++) {
+                            Item x = acc.get(i);
+                            boolean dup = false;
+                            for (int q = 0; q < items.size(); q++) {
+                                if (items.get(q).id.equals(x.id)) { dup = true; break; }
+                            }
+                            if (!dup) add.add(x);
+                        }
+                        if (!add.isEmpty()) {
+                            items.addAll(add);
+                            adapter.notifyDataSetChanged();
+                            feedCache.clear();
+                            feedCache.addAll(items);
+                            saveFeedCache(items);
+                        }
+                        android.util.Log.i(TAG, "后台追加 " + add.size() + " 条，总数 " + items.size());
+                        loadedFeed = true;
+                    } else {
+                        feedCache.clear();
+                        feedCache.addAll(acc);
+                        loadedFeed = true;
+                        swap(acc);
+                        saveFeedCache(acc);
+                    }
                     if (first) loadFeedParallel(fromRi + count, 8, false);
                 }
             });
@@ -823,17 +846,18 @@ public class FeedActivity extends BaseActivity {
             if (l.get(i).playable()) withUrl++;
         }
         android.util.Log.i(TAG, "列表 " + l.size() + " 条，有封面 " + withCover + "，可播 " + withUrl);
+        final int oldSize = items.size();
         items.clear();
         items.addAll(l);
         adapter.notifyDataSetChanged();
         if (mode == MODE_FEED) prefetchTop(12);
         spin(false, l.isEmpty() ? "这里没有内容" : "");
-        if (l.size() > 0) {
-            // GridView 要等一帧才有子 View，立刻 requestFocus 会落空（踩过：焦点停在页签上）
+        if (l.size() > 0 && (grid.getSelectedItemPosition() < 0 || l.size() != oldSize)) {
+            // 列表从无到有（或长度变了）才回到第一张；同长度的刷新保留当前焦点位置
             grid.postDelayed(new Runnable() {
                 public void run() {
-                    grid.requestFocus();
-                    grid.setSelection(0);
+                    if (!grid.hasFocus()) grid.requestFocus();
+                    if (grid.getSelectedItemPosition() < 0) grid.setSelection(0);
                 }
             }, 120);
         }
