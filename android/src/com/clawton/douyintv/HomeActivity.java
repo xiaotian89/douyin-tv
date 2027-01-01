@@ -58,13 +58,69 @@ public class HomeActivity extends BaseActivity {
                 getResources().getDisplayMetrics());
     }
 
+    /**
+     * 判断这次启动是不是「开机自启」类的后台拉起来源。
+     * 盒子系统里的自动启动 App（com.autoapp.autostart）开机 15 秒后会调用
+     * getLaunchIntentForPackage 正常启动本 App —— 跟用户点图标完全一样，
+     * 只能用「调用方包名」区分：它是 getReferrer()/getCallingPackage 能看到的。
+     */
+    /** 本次是不是「开机自启」的静默拉起（见 onResume 里真正退后台） */
+    private boolean silentPending = false;
+    /** 静默启动时把界面藏起来（透明+不拦截按键），进程留着预热 */
+    private boolean silentHidden = false;
+    private View rootView = null;
+
+    private void dbg(String s) {
+        try {
+            java.io.File f = new java.io.File(getFilesDir(), "boot_debug.txt");
+            java.io.FileWriter w = new java.io.FileWriter(f, true);
+            w.write(System.currentTimeMillis() + " " + s + "\n");
+            w.close();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private boolean isSilentLaunch() {
+        try {
+            if (getIntent() != null && getIntent().getBooleanExtra("boot_silent", false)) return true;
+            android.net.Uri ref = getReferrer();
+            String pkg = ref == null ? "" : String.valueOf(ref.getAuthority());
+            if (pkg.startsWith("com.autoapp.autostart")) return true;
+            // Android 9 没有公开 getLaunchedFromPackage（API 30+），反射取；
+            // 系统「自动启动」App 是开机后拉起首页的唯一外部来源。
+            try {
+                java.lang.reflect.Method m = android.app.Activity.class
+                        .getMethod("getLaunchedFromPackage");
+                Object v = m.invoke(this);
+                if (v != null && String.valueOf(v).startsWith("com.autoapp.autostart")) return true;
+            } catch (Throwable ignored) {
+            }
+            try {
+                android.app.ActivityManager am = (android.app.ActivityManager)
+                        getSystemService(android.content.Context.ACTIVITY_SERVICE);
+                java.util.List<android.app.ActivityManager.RunningTaskInfo> tasks =
+                        am.getRunningTasks(1);
+                if (tasks != null && !tasks.isEmpty()) {
+                    String lp = tasks.get(0).baseActivity == null ? ""
+                            : String.valueOf(tasks.get(0).baseActivity.getPackageName());
+                    if (lp.startsWith("com.autoapp.autostart")) return true;
+                }
+            } catch (Throwable ignored) {
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        // 开机自启的静默预热：任务直接退到后台，不占屏；点图标时直接恢复
-        if (getIntent() != null && getIntent().getBooleanExtra("boot_silent", false)) {
-            moveTaskToBack(true);
-        }
+        // 开机自启（BootReceiver / 系统自动启动 App）→ 退后台不占屏。
+        // 注意：onCreate 时窗口还没 attach，这时 moveTaskToBack 不生效，
+        // 所以记下来，等 onResume 再退（实测过，onCreate 里退不掉）。
+        silentPending = isSilentLaunch();
+        dbg("onCreate silentPending=" + silentPending + " action=" + (getIntent()==null?"-":getIntent().getAction())
+                + " bootSilent=" + (getIntent()==null?"-":getIntent().getBooleanExtra("boot_silent", false)));
         ImageLoader.init(getApplicationContext());
 
         FrameLayout root = new FrameLayout(this);
@@ -187,6 +243,12 @@ public class HomeActivity extends BaseActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         setContentView(root);
+        rootView = root;
+        if (silentPending) {
+            silentHidden = true;
+            root.setVisibility(View.INVISIBLE);
+            dbg("onCreate: 静默启动，界面已隐藏");
+        }
 
         liveCard.requestFocus();
         loadCovers();
@@ -197,6 +259,20 @@ public class HomeActivity extends BaseActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (silentPending) {
+            silentPending = false;
+            dbg("onResume silent: 保持静默（不显示界面）");
+            return;
+        }
+        if (silentHidden) {
+            // 用户后来点开（onResume 再来一次）→ 恢复显示
+            silentHidden = false;
+            if (rootView != null) {
+                rootView.setVisibility(View.VISIBLE);
+                rootView.setAlpha(1f);
+            }
+            dbg("onResume: 恢复显示");
+        }
         refreshLoginState();
         refreshHistoryCount();
     }
