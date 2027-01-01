@@ -97,6 +97,8 @@ public class PlayerActivity extends BaseActivity implements SurfaceHolder.Callba
     private final ArrayList<QueueItem> queue = new ArrayList<QueueItem>();
     /** 队列游标：指向 videoUrl 在 queue 里的位置 */
     private int queuePos = -1;
+    /** 由 FeedActivity 在同一进程内直接传入的播放队列（太大，走不了 Intent） */
+    public static String sPendingQueue = "";
 
     private static class QueueItem {
         final String url;
@@ -251,7 +253,13 @@ public class PlayerActivity extends BaseActivity implements SurfaceHolder.Callba
         authorUid = safe(it.getStringExtra("authorUid"));
         authorSecUid = safe(it.getStringExtra("authorSecUid"));
         feedFollowStatus = it.getIntExtra("followStatus", 0);
-        final String q = it.getStringExtra("queue");
+        String q = it.getStringExtra("queue");
+        if (q == null || q.length() < 3) {
+            // 推荐/作品列表上千条时 queue JSON 太大（UTF-16 近 1MB），塞 Intent 会超
+            // binder 事务上限直接崩回桌面；由 FeedActivity 用静态字段传进来。
+            q = sPendingQueue;
+            sPendingQueue = "";
+        }
 
         buildUi();
         commentsPanel = new CommentsPanel(this, root);

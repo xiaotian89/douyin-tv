@@ -1030,7 +1030,9 @@ public class FeedActivity extends BaseActivity {
         i.putExtra("ua", Api.desktopUa());
         i.putExtra("vw", it.vw);
         i.putExtra("vh", it.vh);
-        i.putExtra("queue", q.toString());
+        // 列表可能上千条，queue JSON 几十万字符（UTF-16 近 1MB）：不能走 Intent，
+        // 会超 binder 事务上限 → 点播放直接回桌面。改用同进程静态字段传。
+        PlayerActivity.sPendingQueue = q.toString();
         i.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
         startActivity(i);
     }
