@@ -1013,7 +1013,8 @@ public class FeedActivity extends BaseActivity {
                     .append(",\"i\":\"").append(esc(x.id)).append("\"")
                     .append(",\"n\":\"").append(esc(x.uid)).append("\"")
                     .append(",\"s\":\"").append(esc(x.secUid)).append("\"")
-                    .append(",\"f\":\"").append(x.followStatus).append("\"}");
+                    .append(",\"f\":\"").append(x.followStatus).append("\"")
+                    .append(",\"c\":\"").append(esc(x.cover)).append("\"}");
             first = false;
         }
         q.append(']');

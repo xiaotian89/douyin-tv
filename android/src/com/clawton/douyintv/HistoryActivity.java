@@ -165,6 +165,7 @@ public class HistoryActivity extends BaseActivity {
 
     private void load(boolean requestFocus) {
         items.clear();
+        HistoryStore.fillMissingCovers(this);
         items.addAll(HistoryStore.list(this));
         if (adapter != null) adapter.notifyDataSetChanged();
         boolean has = !items.isEmpty();

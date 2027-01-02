@@ -151,6 +151,53 @@ public class HistoryStore {
         }
     }
 
+    /**
+     * 回填旧条目的封面：早期版本存历史时漏了 cover（见 8.33.48 修队列丢封面），
+     * 从 feed 缓存（files/feed_cache.json，id→cover）按 awemeId 补齐。
+     */
+    public static synchronized void fillMissingCovers(Context c) {
+        try {
+            java.io.File f = new java.io.File(c.getFilesDir(), "feed_cache.json");
+            if (!f.exists() || f.length() < 10) return;
+            java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader(f));
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = r.readLine()) != null) sb.append(line);
+            r.close();
+            String raw = sb.toString();
+            org.json.JSONArray arr = null;
+            if (raw.startsWith("{")) {
+                arr = new org.json.JSONObject(raw).optJSONArray("items");
+            } else {
+                arr = new org.json.JSONArray(raw);
+            }
+            if (arr == null) return;
+            java.util.HashMap<String, String> map = new java.util.HashMap<String, String>();
+            for (int i = 0; i < arr.length(); i++) {
+                org.json.JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                String id = o.optString("id");
+                String cv = o.optString("cover");
+                if (id.length() > 0 && cv.length() > 0) map.put(id, cv);
+            }
+            if (map.isEmpty()) return;
+            java.util.List<Entry> items = list(c);
+            boolean changed = false;
+            for (int i = 0; i < items.size(); i++) {
+                Entry e = items.get(i);
+                if ("video".equals(e.type) && (e.cover == null || e.cover.length() == 0)) {
+                    String cv = map.get(e.id);
+                    if (cv != null && cv.length() > 0) {
+                        e.cover = cv;
+                        changed = true;
+                    }
+                }
+            }
+            if (changed) save(c, items);
+        } catch (Exception ignored) {
+        }
+    }
+
     private static long normalizePos(long pos, long duration) {
         if (pos < 0) pos = 0;
         if (duration > 0 && pos >= duration - 3000) return 0; // 快看完的从头再来
